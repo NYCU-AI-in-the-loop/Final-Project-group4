@@ -162,3 +162,14 @@ Checked: 49 tests pass; headless AppTest in mock mode: submitting the form rende
 
 **Kept / changed:** kept the fix proposed in #21. The check added two things it did not list: non-ASCII paths came back as `"\347\231..."`, and with `git()` alone fixed, `python -m impactmap.cli > out.txt` crashed on "é" under cp950.
 **Checked:** 77 tests pass (70 old + 7 new) with `PYTHONUTF8=0` (cp950) and `1`; 6 of the 7 new tests fail on the old code under cp950. Streamlit (headless, mock mode, cp950) crashed before and works now; demo repo results are unchanged.
+
+---
+
+## 2026-11-29 — Prompt test suite with Claude `new feature`
+
+**Who:** bbbguji · **Tool / model:** Claude Code, Claude Opus 5.5 (suite runs: claude-haiku-5-5) · branch `feat/prompt-test-suite` · **Related:** DECISIONS.md 2026-11-29 (prompt test suite)
+
+1. (summary) Asked the AI to build the prompt test suite and run it on Claude with the team's API key → `evals/run_prompt_suite.py`, `evals/prompt_cases.json` (12 fixed cases + 10 commit replays), results in `evals/results/`.
+
+**Kept / changed:** kept the AI's runner and cases. The AI's first fix (prompt: never list new files) changed nothing measurable over two runs, so it was dropped, as were two prompt changes for precision (v2–v4). Kept only the JSON parsing fix, which came from a real failure (R8).
+**Checked:** 81 tests pass (77 old + 4 new); 3 of the 4 new tests fail on the old parser. Suite run twice per version (10 runs); the key stays in the gitignored `.env` and appears in no result file.
