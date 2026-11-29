@@ -17,6 +17,7 @@ team_diagram = st.components.v2.component(
             <button type="button" data-zoom="out" title="Zoom out">−</button>
             <button type="button" data-zoom="fit" title="Fit everything" class="im-level">100%</button>
             <button type="button" data-zoom="in" title="Zoom in">+</button>
+            <button type="button" class="im-full" title="Full screen (Esc to leave)">⛶</button>
           </div>
         </div>
     """,
@@ -24,7 +25,8 @@ team_diagram = st.components.v2.component(
         .im-board { position: relative; border-radius: 12px; overflow: hidden;
             background-color: #1b1d23; border: 1px solid #2c2f38;
             --dot: rgba(255, 255, 255, 0.09); }
-        .im-diagram { width: 100%; min-height: 200px; cursor: grab;
+        /* A whiteboard: most of the window by default, the whole screen in full-screen mode. */
+        .im-diagram { width: 100%; height: max(520px, 75vh); cursor: grab;
             background-image: radial-gradient(var(--dot) 1.2px, transparent 1.2px);
             background-size: 22px 22px; }
         .im-diagram:active { cursor: grabbing; }
@@ -47,6 +49,12 @@ team_diagram = st.components.v2.component(
             cursor: pointer; }
         .im-zoom button:hover { background: #3a3e4a; }
         .im-zoom .im-level { min-width: 48px; font-variant-numeric: tabular-nums; }
+        .im-zoom .im-full { font-size: 15px; border-left: 1px solid #3a3e4a; border-radius: 0 7px 7px 0; }
+        .im-board:fullscreen { border: 0; border-radius: 0; }
+        .im-board:fullscreen .im-diagram { height: 100vh; }
+        /* Fallback when the browser refuses full screen: cover the browser window. */
+        .im-board.im-max { position: fixed; inset: 0; z-index: 999990; border: 0; border-radius: 0; outline: none; }
+        .im-board.im-max .im-diagram { height: 100vh; }
     """,
     js=Path(__file__).with_name("team_diagram.js").read_text(),
 )

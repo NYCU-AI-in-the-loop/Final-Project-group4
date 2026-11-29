@@ -20,7 +20,7 @@ STEP = 60             # px between commits
 LANE = 60             # px between rows
 NODE_H = 32
 MAX_TIP_FILES = 8
-MIN_HEIGHT, MAX_HEIGHT = 320, 620   # px of the canvas; pan and zoom show the rest
+MIN_HEIGHT, MAX_HEIGHT = 320, 620   # px the rows need, at least; the board itself is larger
 MAX_LABEL = 30        # characters on a card; the full name is in its hover tip
 
 STATUS = {

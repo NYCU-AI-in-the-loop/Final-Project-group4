@@ -94,7 +94,10 @@ function startView(cy) {
         return;
     }
     cy.fit(undefined, 24);
-    if (cy.zoom() < MIN_START_ZOOM) {   // too small to read: start readable at the top-left
+    if (cy.zoom() > 1) {                // few cards on a big board: do not blow them up
+        cy.zoom(1);
+        cy.center();
+    } else if (cy.zoom() < MIN_START_ZOOM) {   // too small to read: start readable at the top-left
         const bb = cy.elements().boundingBox();
         cy.zoom(MIN_START_ZOOM);
         cy.pan({ x: 24 - bb.x1 * MIN_START_ZOOM, y: 24 - bb.y1 * MIN_START_ZOOM });
@@ -108,7 +111,7 @@ export default function(component) {
     const box = parentElement.querySelector('.im-diagram');
     const tip = parentElement.querySelector('.im-tip');
     const level = parentElement.querySelector('.im-level');
-    box.style.height = `${data.height}px`;
+    box.style.minHeight = `${data.height}px`;   // tall enough for the rows; CSS makes it a big board
     memory = (window.imDiagramMemory[data.scope] ??= { viewport: null, moved: {} });
     let cy = null;
     let cancelled = false;
@@ -200,7 +203,30 @@ export default function(component) {
             if (url && url.startsWith('https://github.com/')) window.open(url, '_blank', 'noopener');
         });
 
-        parentElement.querySelectorAll('.im-zoom button').forEach((button) => {
+        // Full screen: the board fills the screen; the canvas keeps the same centre when it resizes.
+        // If the browser refuses real full screen, the board fills the browser window instead.
+        const fullButton = parentElement.querySelector('.im-full');
+        const isFull = () => parentElement.fullscreenElement === board || board.classList.contains('im-max');
+        const keepCentre = () => {
+            const centre = { x: (box.clientWidth / 2 - cy.pan().x) / cy.zoom(),
+                             y: (box.clientHeight / 2 - cy.pan().y) / cy.zoom() };
+            requestAnimationFrame(() => {
+                cy.resize();
+                cy.pan({ x: box.clientWidth / 2 - centre.x * cy.zoom(), y: box.clientHeight / 2 - centre.y * cy.zoom() });
+                fullButton.title = isFull() ? 'Leave full screen (Esc)' : 'Full screen (Esc to leave)';
+            });
+        };
+        const leaveMax = () => { board.classList.remove('im-max'); keepCentre(); };
+        fullButton.onclick = () => {
+            if (parentElement.fullscreenElement === board) document.exitFullscreen();
+            else if (board.classList.contains('im-max')) leaveMax();
+            else board.requestFullscreen().catch(() => { board.classList.add('im-max'); keepCentre(); });
+        };
+        board.onfullscreenchange = keepCentre;
+        board.tabIndex = -1;   // so Esc reaches it in window-filling mode
+        board.onkeydown = (ev) => { if (ev.key === 'Escape' && board.classList.contains('im-max')) leaveMax(); };
+
+        parentElement.querySelectorAll('.im-zoom button[data-zoom]').forEach((button) => {
             button.onclick = () => {
                 const center = { x: box.clientWidth / 2, y: box.clientHeight / 2 };
                 if (button.dataset.zoom === 'fit') cy.fit(undefined, 24);
