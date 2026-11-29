@@ -245,17 +245,20 @@ try:
     if draft:
         cards.append(draft)
         diagram.find_overlaps(cards)
-    elements, height = diagram.elements(repo_scan.recent_commits(repo, base, diagram.MAIN_COMMITS), cards)
+    main_commits = repo_scan.recent_commits(repo, base, diagram.MAIN_COMMITS)
+    shown = main_commits + [sha for c in cards for sha in c.commits[-diagram.MAX_DOTS:]]
+    elements, height = diagram.elements(main_commits, cards, repo_scan.commit_info(repo, shown))
 except RuntimeError as e:
     st.error(f"Could not read the git history: {e}")
     st.stop()
 selection = team_diagram(key="team_diagram",
-                         data={"elements": elements, "height": height,
+                         data={"elements": elements, "height": height, "scope": repo_input,
                                "selected": st.session_state.get("team_diagram", {}).get("selected")},
                          default={"selected": None}, on_selected_change=lambda: None)
-st.caption("Solid = branch or PR with commits; dashed = claimed or assigned issue, not started yet; "
-           "dotted = your draft (only you see it); red = edits the same files as another card. "
-           "Click a card to highlight what it overlaps with.")
+st.caption("Blue = open PR, teal = branch, purple dashed = claimed issue not started, grey dashed = "
+           "assigned issue, amber dotted = your draft; red = edits the same files as another card. "
+           "Drag the canvas to move around, scroll to zoom, hover anything for details, click a card "
+           "to see it below, double-click to open it on GitHub.")
 if draft and st.button("Discard draft"):
     del st.session_state["analysis_result"]
     st.rerun()
@@ -319,6 +322,8 @@ def claim_dialog(issue):
 def show_card(card):
     # Titles come from other people's PRs and issues: shown as plain text, not markdown.
     st.text(f"{diagram.work_label(card)}  {card.title}")
+    if card.url.startswith("https://github.com/"):
+        st.markdown(f"[Open on GitHub ↗]({card.url})")
     st.caption(f"{card.author} · {diagram.STATUS[card.kind]}"
                + (f" · issue #{card.issue}" if card.issue else "")
                + (f" · claimed {card.since[:10]}" if card.since else ""))
