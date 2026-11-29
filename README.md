@@ -14,6 +14,7 @@ uv venv && source .venv/bin/activate && uv pip install -r requirements.txt
 streamlit run app.py              # UI
 python -m impactmap.cli "Add password reset by email" [--repo URL_or_path] [--me login]   # CLI
 python -m pytest -q tests         # tests
+python -m evals.run_prompt_suite --label my-run   # prompt test suite (real model, see evals/README.md)
 ```
 
 Default repo: https://github.com/fastapi/full-stack-fastapi-template (Python backend + TS frontend,

@@ -137,7 +137,9 @@ def _predict_llm(description, candidates, readme, client, model, source="ai", pr
             raise ValueError("OpenAI response was incomplete")
         raw = resp.choices[0].message.content
     raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip())
-    data = json.loads(raw)
+    # The model sometimes writes a sentence before or after the JSON: read the first JSON value only.
+    start = 0 if raw.startswith(("{", "[")) else max(raw.find("{"), 0)
+    data, _ = json.JSONDecoder().raw_decode(raw, start)
     if not isinstance(data, dict) or not isinstance(data.get("off_topic"), bool) or not isinstance(data.get("files"), list):
         raise ValueError("Invalid prediction JSON structure")
     if data.get("off_topic"):

@@ -51,3 +51,7 @@
 ## 2026-11-26 — Git output is always read as UTF-8 (issue #21)
 **What:** `git()` decodes UTF-8 (`errors="replace"`) and runs git with `core.quotePath=false` and `i18n.logOutputEncoding=UTF-8`; the CLI prints `?` for characters its output encoding lacks.
 **Why:** On CP950 Windows a non-ASCII author name crashed Analyze (Group 16, #14). Beyond the issue, the check found non-ASCII paths came back as `"\347\231..."` on every OS, and fixing `git()` alone made `cli > out.txt` crash on "é". Rejected: asking users to set `PYTHONUTF8=1`. Led by bbbguji.
+
+## 2026-11-29 — Prompt test suite on the real model; keep the prompt, fix JSON parsing
+**What:** `evals/` runs 22 cases (5 typical, 7 edge, 10 replays of real demo-repo commits) on Claude and records pass/fail, precision and recall. The model's JSON is now read even with text around it.
+**Why:** Unit tests use fake model replies, so they never showed how the prompt behaves. Replays give recall 0.80–0.85 (CP1 threshold 0.6) but precision 0.32–0.36. Rejected: three prompt changes for precision (v2–v4 in `evals/README.md`): at best 0.45 precision, with lower recall or more invented paths; a missed file is worse than an extra warning. Led by bbbguji.
