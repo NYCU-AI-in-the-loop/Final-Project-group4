@@ -184,23 +184,6 @@ days = col_days.number_input("Recent-author window (days)", 7, 365, 90)
 st.caption(f"{len(prs)} open PRs loaded as in-flight work." if prs else
            "Local path: run `git fetch` there first so teammates' branches are up to date.")
 
-issues, claims, team_warnings = load_team(repo_input)
-st.subheader("Who is working on what")
-for w in team_warnings:
-    st.warning(w)
-try:
-    cards = diagram.cards(repo, base, prs, issues, claims, repo_scan.in_flight_branches(repo, base))
-    elements, height = diagram.elements(repo_scan.recent_commits(repo, base, diagram.MAIN_COMMITS), cards)
-except RuntimeError as e:
-    st.error(f"Could not read the git history: {e}")
-    st.stop()
-selection = team_diagram(key="team_diagram",
-                         data={"elements": elements, "height": height,
-                               "selected": st.session_state.get("team_diagram", {}).get("selected")},
-                         default={"selected": None}, on_selected_change=lambda: None)
-st.caption("Solid = branch or PR with commits; dashed = claimed or assigned issue, not started yet; "
-           "red = edits the same files as another card. Click a card to highlight what it overlaps with.")
-
 # A form so that Cmd/Ctrl+Enter in the text area runs the analysis; outside a form it only
 # applies the text and the button is not clicked.
 with st.form("describe", border=False):
@@ -256,10 +239,43 @@ if submitted:
         st.error(str(e))
         st.stop()
 
-    st.session_state["analysis_result"] = (repo_input, report, repo_warnings)
+    st.session_state["analysis_result"] = (repo_input, report, repo_warnings, description)
 
-if "analysis_result" in st.session_state and st.session_state["analysis_result"][0] == repo_input:
-    _, report, saved_warnings = st.session_state["analysis_result"]
+# The latest analysis is a private draft card: kept in this browser session only, never posted.
+result = st.session_state.get("analysis_result")
+if result and result[0] != repo_input:
+    result = None
+draft = None
+if result:
+    _, report, saved_warnings, draft_text = result
+    draft = diagram.Card(id="draft", kind="draft", title=(draft_text.strip().splitlines() or ["draft"])[0],
+                         author=me or "you", files=[r.path for r in report.rows if r.kind == "predicted"])
+
+issues, claims, team_warnings = load_team(repo_input)
+st.subheader("Who is working on what")
+for w in team_warnings:
+    st.warning(w)
+try:
+    cards = diagram.cards(repo, base, prs, issues, claims, repo_scan.in_flight_branches(repo, base))
+    if draft:
+        cards.append(draft)
+        diagram.find_overlaps(cards)
+    elements, height = diagram.elements(repo_scan.recent_commits(repo, base, diagram.MAIN_COMMITS), cards)
+except RuntimeError as e:
+    st.error(f"Could not read the git history: {e}")
+    st.stop()
+selection = team_diagram(key="team_diagram",
+                         data={"elements": elements, "height": height,
+                               "selected": st.session_state.get("team_diagram", {}).get("selected")},
+                         default={"selected": None}, on_selected_change=lambda: None)
+st.caption("Solid = branch or PR with commits; dashed = claimed or assigned issue, not started yet; "
+           "dotted = your draft (only you see it); red = edits the same files as another card. "
+           "Click a card to highlight what it overlaps with.")
+if draft and st.button("Discard draft"):
+    del st.session_state["analysis_result"]
+    st.rerun()
+
+if result:
     for w in saved_warnings + report.warnings:
         st.warning(w)
     label = {"ai": f"AI ({report.provider} · {report.model})", "mock": "MOCK data (AI not called)"}.get(

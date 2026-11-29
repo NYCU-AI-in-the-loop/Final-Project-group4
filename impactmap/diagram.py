@@ -22,8 +22,9 @@ STATUS = {
     "branch": "in progress",
     "planned": "planned",
     "unknown": "assigned, files unknown",
+    "draft": "draft (only you)",
 }
-LANE_ORDER = ["pr", "branch", "planned", "unknown"]
+LANE_ORDER = ["draft", "pr", "branch", "planned", "unknown"]
 
 
 @dataclass
