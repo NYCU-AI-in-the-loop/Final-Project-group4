@@ -9,6 +9,7 @@ import re
 import urllib.request
 from pathlib import Path
 
+from . import claims as claims_mod
 from .repo_scan import git
 
 URL_RE = re.compile(r"^(?:https?://)?github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?/?$")
@@ -74,3 +75,28 @@ def prepare(url, cache_dir=CACHE_DIR):
         git(path, "fetch", "--quiet", "origin",
             *[f"+refs/pull/{p['number']}/head:refs/remotes/pr/{p['number']}" for p in prs])
     return path, prs, warnings
+
+
+def issue_claims(owner, name, issues):
+    """{issue number: Claim} from Impact Map comments, plus warnings for unreadable ones.
+
+    Only issues with comments are fetched (one request each). If a bot or person left
+    several claim comments, the most recently updated one wins.
+    """
+    found, warnings = {}, []
+    for issue in issues:
+        if not issue["comments"]:
+            continue
+        for c in api(f"/repos/{owner}/{name}/issues/{issue['number']}/comments?per_page=100"):
+            try:
+                claim = claims_mod.parse(c["body"])
+            except claims_mod.BadClaim as e:
+                warnings.append(f"Issue #{issue['number']}: skipped an Impact Map comment ({e}).")
+                continue
+            if claim is None:
+                continue
+            claim.issue, claim.comment_id, claim.updated_at = issue["number"], c["id"], c["updated_at"]
+            old = found.get(issue["number"])
+            if old is None or claim.updated_at >= old.updated_at:
+                found[issue["number"]] = claim
+    return found, warnings
