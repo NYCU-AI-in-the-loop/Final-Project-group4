@@ -62,7 +62,9 @@ GITHUB_TOKEN=
 Create OpenAI keys at https://platform.openai.com/api-keys and Claude keys in
 https://platform.claude.com/ under API Keys. The provider you use needs API access/credits.
 Fill both keys to switch between providers, or only the key for the provider you use.
-`GITHUB_TOKEN` is optional for public-repository PR API requests; Git clone credentials
+`GITHUB_TOKEN` is optional for reading public repositories (open PRs, issues). Claiming an
+issue (posting the claim comment and assigning yourself) needs a token that can write issues
+in that repository: a fine-grained token with "Issues: Read and write". Git clone credentials
 are configured separately. Never commit `.env` (already gitignored).
 
 The UI requires Streamlit 1.67 or newer, including its v2 custom-component API for

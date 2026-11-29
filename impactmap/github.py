@@ -6,6 +6,7 @@ branches of the repo itself, so we fetch each open PR's head as a remote ref.
 import json
 import os
 import re
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -24,9 +25,13 @@ def parse_url(text):
 API = "https://api.github.com"
 
 
-def api(path):
-    """GET a GitHub REST API path; sends GITHUB_TOKEN when it is set."""
-    req = urllib.request.Request(API + path, headers={"Accept": "application/vnd.github+json"})
+def api(path, method="GET", body=None):
+    """Call a GitHub REST API path and return the decoded JSON; sends GITHUB_TOKEN when it is set."""
+    data = None if body is None else json.dumps(body).encode()
+    req = urllib.request.Request(API + path, data=data, method=method,
+                                 headers={"Accept": "application/vnd.github+json"})
+    if data is not None:
+        req.add_header("Content-Type", "application/json")
     if os.getenv("GITHUB_TOKEN", "").strip():
         req.add_header("Authorization", f"Bearer {os.environ['GITHUB_TOKEN'].strip()}")
     with urllib.request.urlopen(req, timeout=15) as resp:
@@ -144,3 +149,41 @@ def link_issues(branch_names, prs, issue_numbers):
         if found is not None:
             links[name] = found
     return links
+
+
+
+class WriteError(RuntimeError):
+    """A GitHub write failed; the message says what to fix."""
+
+
+def save_claim(owner, name, number, body, comment_id=0, login=""):
+    """Post the claim comment on an issue (or edit our existing one) and assign `login`.
+
+    One claim comment per issue: pass the existing comment's id to update it instead of adding
+    another. Returns (comment URL, warnings). This is a public write: callers must have the
+    user confirm first.
+    """
+    if not os.getenv("GITHUB_TOKEN", "").strip():
+        raise WriteError("Set GITHUB_TOKEN in .env (with permission to write issues) to post claims.")
+    repo = f"/repos/{owner}/{name}"
+    try:
+        if comment_id:
+            comment = api(f"{repo}/issues/comments/{comment_id}", "PATCH", {"body": body})
+        else:
+            comment = api(f"{repo}/issues/{number}/comments", "POST", {"body": body})
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403, 404):
+            raise WriteError(f"GitHub refused the comment on #{number} (HTTP {e.code}). Check that "
+                             "GITHUB_TOKEN can write issues in this repository.") from e
+        raise WriteError(f"Could not post the comment on #{number} (HTTP {e.code}).") from e
+
+    warnings = []
+    if login:
+        try:
+            issue = api(f"{repo}/issues/{number}/assignees", "POST", {"assignees": [login]})
+            # GitHub answers 201 but silently skips people who cannot be assigned.
+            if login not in [a["login"] for a in issue.get("assignees", [])]:
+                warnings.append(f"{login} could not be assigned to #{number} (not a collaborator?).")
+        except urllib.error.HTTPError as e:
+            warnings.append(f"Comment posted, but assigning {login} failed (HTTP {e.code}).")
+    return comment["html_url"], warnings
