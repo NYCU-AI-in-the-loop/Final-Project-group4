@@ -7,7 +7,7 @@ from dotenv import load_dotenv
 
 import os
 
-from impactmap import claims as claim_comments, diagram, github, repo_scan, mock
+from impactmap import claims as claim_comments, diagram, github, intention, repo_scan, mock
 from impactmap.analyze import analyze
 from impactmap.predictor import OffTopic, resolve_model, KEY_NAMES
 from impactmap.model_picker import model_picker
@@ -169,11 +169,37 @@ if repo_error:
 st.caption(f"`{repo_input}` · {len(prs)} open PRs loaded as in-flight work" if prs else
            f"`{repo_input}` · local path: run `git fetch` there first so teammates' branches are up to date.")
 
-# A form so that Cmd/Ctrl+Enter in the text area runs the analysis; outside a form it only
-# applies the text and the button is not clicked.
+ISSUE_TEXT_LIMIT = 4000   # characters of an issue sent to the AI
+MAX_ISSUE_HINTS = 6
+
+# Everyone's in-flight work, read before the form so "#12" can be looked up.
+issues, claims, team_warnings = load_team(repo_input)
+try:
+    cards = diagram.cards(repo, base, prs, issues, claims, repo_scan.in_flight_branches(repo, base))
+except RuntimeError as e:
+    st.error(f"Could not read the git history: {e}")
+    st.stop()
+
+
+@st.cache_data(ttl=600, show_spinner="Finding files that import yours...")
+def importers_of(repo_path, files):
+    return repo_scan.importers(repo_path, list(files))
+
+
+def issue_card(number):
+    """The card already on the board for issue `number` that lists files (its branch or claim)."""
+    return next((c for c in cards if number and c.issue == number and c.files), None)
+
+
+# One box for both kinds of intention. A form so that Cmd/Ctrl+Enter runs the analysis; outside a
+# form it only applies the text and the button is not clicked.
 with st.form("describe", border=False):
-    description = st.text_area("What do you plan to change?",
-                               placeholder="e.g. Add password reset by email to the login page")
+    description = st.text_area("What do you want to do?",
+                               placeholder='e.g. "Add password reset by email to the login page", '
+                                           'or "I\'m working on #12"')
+    if issues:
+        hints = ", ".join(f"#{i['number']} {i['title'][:40]}" for i in issues[:MAX_ISSUE_HINTS])
+        st.caption(f"Open issues: {hints}" + (" …" if len(issues) > MAX_ISSUE_HINTS else ""))
     button_col, model_col = st.columns([1, 2.5], width=400, vertical_alignment="center")
     try:
         default_provider, _ = resolve_model()
@@ -212,42 +238,62 @@ with st.form("describe", border=False):
         st.caption("MOCK mode: fixed sample data; no model API is called. Set IMPACTMAP_MOCK=0 to use AI.")
 
 if submitted:
-    provider, model = resolve_model(provider)
-    if not mock.enabled() and not os.getenv(KEY_NAMES[provider], "").strip():
-        st.error(f"Missing API key: {KEY_NAMES[provider]}. "
-                 "Set it in the project root .env, then restart Streamlit.")
-        st.stop()
-    try:
-        with st.spinner("Asking the AI and reading git history..."):
-            report = analyze(repo, description, me=me, base=base, days=int(days), prs=prs, provider=provider, model=model)
-    except (OffTopic, ValueError, RuntimeError) as e:
-        st.error(str(e))
-        st.stop()
+    text = description.strip()
+    issue, unknown = intention.referenced_issue(text, issues)
+    if unknown and not issue:
+        st.warning(", ".join(f"#{n}" for n in unknown) + " is not an open issue here; "
+                   "treating your text as a description of the change.")
+    saved = {"repo": repo_input, "text": text, "issue": issue["number"] if issue else 0,
+             "report": None, "warnings": list(repo_warnings)}
+    # An issue whose branch or claim already lists its files needs no AI: those are resolved
+    # below on every run, so they stay current. Otherwise the AI predicts the files.
+    if not issue_card(saved["issue"]):
+        provider, model = resolve_model(provider)
+        if not mock.enabled() and not os.getenv(KEY_NAMES[provider], "").strip():
+            st.error(f"Missing API key: {KEY_NAMES[provider]}. "
+                     "Set it in the project root .env, then restart Streamlit.")
+            st.stop()
+        ai_text = f"{issue['title']}\n\n{issue['body']}\n\n{text}"[:ISSUE_TEXT_LIMIT] if issue else text
+        try:
+            with st.spinner("Asking the AI which files this will touch..."):
+                saved["report"] = analyze(repo, ai_text, me=me, base=base, days=int(days), prs=prs,
+                                          provider=provider, model=model)
+        except (OffTopic, ValueError, RuntimeError) as e:
+            st.error(str(e))
+            st.stop()
+    st.session_state["intention"] = saved
 
-    st.session_state["analysis_result"] = (repo_input, report, repo_warnings, description)
+# My intention (kept in this browser session only, never posted) and what collides with it.
+intent = st.session_state.get("intention")
+if intent and intent["repo"] != repo_input:
+    intent = None
+mine, my_files, my_importers, hits, report = None, [], [], {}, None
+if intent:
+    report = intent["report"]
+    existing = issue_card(intent["issue"])
+    if existing:                     # "#12" already has a branch or a claim: that card is me
+        mine, my_files = existing, existing.files
+        my_importers = importers_of(repo, tuple(my_files))
+    elif report:
+        my_files = [r.path for r in report.rows if r.kind == "predicted"]
+        my_importers = [r.path for r in report.rows if r.kind != "predicted"]
+        # An assigned issue without files is replaced by my card for it.
+        cards = [c for c in cards if not (intent["issue"] and c.issue == intent["issue"])]
+        title = next((i["title"] for i in issues if i["number"] == intent["issue"]), intent["text"])
+        mine = diagram.Card(id="draft", kind="draft", title=title.strip().splitlines()[0] if title.strip() else "you",
+                            author=me or "you", files=my_files, issue=intent["issue"])
+        cards.append(mine)
+    if mine:
+        hits = diagram.collisions(cards, mine.id, my_files, my_importers)
 
-# The latest analysis is a private draft card: kept in this browser session only, never posted.
-result = st.session_state.get("analysis_result")
-if result and result[0] != repo_input:
-    result = None
-draft = None
-if result:
-    _, report, saved_warnings, draft_text = result
-    draft = diagram.Card(id="draft", kind="draft", title=(draft_text.strip().splitlines() or ["draft"])[0],
-                         author=me or "you", files=[r.path for r in report.rows if r.kind == "predicted"])
-
-issues, claims, team_warnings = load_team(repo_input)
 st.subheader("Who is working on what")
 for w in team_warnings:
     st.warning(w)
 try:
-    cards = diagram.cards(repo, base, prs, issues, claims, repo_scan.in_flight_branches(repo, base))
-    if draft:
-        cards.append(draft)
-        diagram.find_overlaps(cards)
     main_commits = repo_scan.recent_commits(repo, base, diagram.MAIN_COMMITS)
     shown = main_commits + [sha for c in cards for sha in c.commits[-diagram.MAX_DOTS:]]
-    elements, height = diagram.elements(main_commits, cards, repo_scan.commit_info(repo, shown))
+    elements, height = diagram.elements(main_commits, cards, repo_scan.commit_info(repo, shown),
+                                        mine=mine.id if mine else None, hits=hits)
 except RuntimeError as e:
     st.error(f"Could not read the git history: {e}")
     st.stop()
@@ -255,30 +301,28 @@ selection = team_diagram(key="team_diagram",
                          data={"elements": elements, "height": height, "scope": repo_input,
                                "selected": st.session_state.get("team_diagram", {}).get("selected")},
                          default={"selected": None}, on_selected_change=lambda: None)
-st.caption("Blue = open PR, teal = branch, purple dashed = claimed issue not started, grey dashed = "
-           "assigned issue, amber dotted = your draft; red = edits the same files as another card. "
-           "Drag the canvas to move around, scroll to zoom, hover anything for details, click a card "
-           "to see it below, double-click to open it on GitHub.")
-if draft and st.button("Discard draft"):
-    del st.session_state["analysis_result"]
-    st.rerun()
+if mine:
+    st.caption("Your intention is on the top row. Red = edits the same files as you; amber = edits files "
+               "that import yours; everything else is dimmed. Hover for details, click a card to see it "
+               "below, double-click to open it on GitHub. Drag to move, scroll to zoom.")
+else:
+    st.caption("Blue = open PR, teal = branch, purple dashed = claimed issue not started, grey dashed = "
+               "assigned issue. Describe what you want to do above to see whose work you would collide "
+               "with. Drag to move, scroll to zoom, hover for details.")
 
 
-ISSUE_TEXT_LIMIT = 4000   # characters of an issue sent to the AI
-
-
-def overlap_labels(files, skip_id):
+def overlap_labels(files, skip_issue):
     """[(label, author, shared files)] for the claim comment: other work touching `files`."""
     found = []
     for c in cards:
         shared = sorted(set(files) & set(c.files))
-        if c.id != skip_id and c.kind != "draft" and shared:
+        if c.kind != "draft" and c.issue != skip_issue and shared:
             found.append((diagram.work_label(c), c.author, shared))
     return found
 
 
 @st.dialog("Claim issue", width="large")
-def claim_dialog(issue):
+def claim_dialog(issue, files_guess):
     n = issue["number"]
     st.markdown(f"**[#{n}]({issue['url']})**")
     st.text(issue["title"])
@@ -287,19 +331,11 @@ def claim_dialog(issue):
         return
     files_key = f"claim_files:{repo_input}:{n}"
     if files_key not in st.session_state:
-        text = f"{issue['title']}\n\n{issue['body']}"[:ISSUE_TEXT_LIMIT]
-        try:
-            with st.spinner("Asking the AI which files this issue will touch..."):
-                p, m = resolve_model(provider)
-                guess = analyze(repo, text, me=me, base=base, days=int(days), prs=prs, provider=p, model=m)
-            st.session_state[files_key] = "\n".join(r.path for r in guess.rows if r.kind == "predicted")
-        except (OffTopic, ValueError, RuntimeError) as e:
-            st.warning(f"Could not predict the files ({e}). List them yourself.")
-            st.session_state[files_key] = ""
-    listed = st.text_area("Files you expect to touch, one per line. The AI guessed these: check and edit them.",
+        st.session_state[files_key] = "\n".join(files_guess)
+    listed = st.text_area("Files you expect to touch, one per line. Check and edit the guess.",
                           key=files_key, height=180)
     files = [line.strip() for line in listed.splitlines() if line.strip()]
-    overlaps = overlap_labels(files, f"issue:{n}")
+    overlaps = overlap_labels(files, n)
     for label, author, shared in overlaps:
         st.warning(f"{label} ({author}) also edits " + ", ".join(f"`{f}`" for f in shared))
     body = claim_comments.build(me, files, overlaps)
@@ -317,9 +353,50 @@ def claim_dialog(issue):
         st.rerun()
 
 
+def show_intention():
+    st.divider()
+    st.subheader("Your intention")
+    st.text(intent["text"])
+    if report:
+        for w in intent["warnings"] + report.warnings:
+            st.warning(w)
+        label = {"ai": f"AI ({report.provider} · {report.model})", "mock": "MOCK data (AI not called)"}.get(
+            report.source, "keyword matching (not AI)")
+        st.info(f"Predicted files come from **{label}**. They are guesses: check them before acting.")
+    else:
+        where = "your branch" if mine.commits else f"the claim comment on #{mine.issue}"
+        st.caption(f"Files from {where}.")
+    by_id = {c.id: c for c in cards}
+    ordered = sorted(hits.items(), key=lambda kv: kv[1][0] != "direct")
+    for card_id, (level, shared) in ordered:
+        other = by_id[card_id]
+        names = ", ".join(f"`{f}`" for f in shared)
+        if level == "direct":
+            st.error(f"🔴 {diagram.work_label(other)} ({other.author}) edits the same files: {names}. "
+                     "Talk to them before you start.")
+        else:
+            st.warning(f"🟠 {diagram.work_label(other)} ({other.author}) edits files that import yours: "
+                       f"{names}. Your change may break their code.")
+    if not hits:
+        st.success("Nobody else is working on these files or on files that import them.")
+    if report:
+        st.html(affected_table(report.rows), unsafe_allow_javascript=True)
+    else:
+        st.markdown("\n".join(f"- `{f}`" for f in my_files))
+
+    issue = next((i for i in issues if i["number"] == intent["issue"]), None)
+    started = {c.issue for c in cards if c.kind in ("pr", "branch", "planned") and c.issue}
+    claim_col, clear_col = st.columns([1, 1], width=360)
+    if issue and issue["number"] not in started and github.parse_url(repo_input):
+        if claim_col.button(f"Claim #{issue['number']}", type="primary"):
+            claim_dialog(issue, my_files)
+    if clear_col.button("Clear"):
+        del st.session_state["intention"]
+        st.rerun()
 
 
 def show_card(card):
+    st.divider()
     # Titles come from other people's PRs and issues: shown as plain text, not markdown.
     st.text(f"{diagram.work_label(card)}  {card.title}")
     if card.url.startswith("https://github.com/"):
@@ -327,36 +404,15 @@ def show_card(card):
     st.caption(f"{card.author} · {diagram.STATUS[card.kind]}"
                + (f" · issue #{card.issue}" if card.issue else "")
                + (f" · claimed {card.since[:10]}" if card.since else ""))
-    for other_id, shared in card.overlaps.items():
-        other = next(c for c in cards if c.id == other_id)
-        st.warning(f"Overlaps with {diagram.work_label(other)} ({other.author}): " + ", ".join(f"`{f}`" for f in shared))
+    if card.id in hits:
+        level, shared = hits[card.id]
+        what = "Edits the same files as you" if level == "direct" else "Edits files that import yours"
+        st.warning(f"{what}: " + ", ".join(f"`{f}`" for f in shared))
     if card.files:
         st.markdown("\n".join(f"- `{f}`" for f in card.files))
     elif card.kind == "unknown":
         st.info("Assigned, but nobody has listed the files yet: no claim comment and no commits.")
 
-
-def show_draft():
-    for w in saved_warnings + report.warnings:
-        st.warning(w)
-    label = {"ai": f"AI ({report.provider} · {report.model})", "mock": "MOCK data (AI not called)"}.get(
-        report.source, "keyword matching (not AI)")
-    st.info(f"Predicted files come from **{label}**. They are guesses: check them before acting.")
-    for r in (r for r in report.rows if r.risk == "high"):
-        who = ", ".join(f"{a} on `{b}`" for b, a in r.branches)
-        st.warning(f"`{r.path}` is also being edited by {who}. Consider talking to them before you start.")
-    st.html(affected_table(report.rows), unsafe_allow_javascript=True)
-
-
-# Details of the clicked card; right after an analysis, the draft's.
-selected = next((c for c in cards if c.id == selection.selected), draft)
-if selected is not None:
-    st.divider()
-    if selected is draft:
-        st.subheader("Your draft: affected files")
-        show_draft()
-    else:
-        show_card(selected)
 
 posted = st.session_state.pop("claim_posted", None)
 if posted:
@@ -364,13 +420,9 @@ if posted:
     for w in posted[2]:
         st.warning(w)
 
-# Issues nobody has started: no branch, no claim comment, and not assigned to someone else.
-started = {c.issue for c in cards if c.kind in ("pr", "branch", "planned") and c.issue}
-takeable = [i for i in issues if i["number"] not in started and (not i["assignees"] or me in i["assignees"])]
-if takeable:
-    with st.expander(f"Issues you can take ({len(takeable)})", expanded=True):
-        for issue in takeable:
-            text_col, button_col = st.columns([8, 1], vertical_alignment="center")
-            text_col.text(f"#{issue['number']}  {issue['title']}")
-            if button_col.button("Claim", key=f"claim:{issue['number']}"):
-                claim_dialog(issue)
+if intent and mine:
+    show_intention()
+# The clicked card, if it is not my own.
+clicked = next((c for c in cards if c.id == selection.selected), None)
+if clicked is not None and clicked is not mine:
+    show_card(clicked)

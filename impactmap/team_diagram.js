@@ -9,7 +9,7 @@ const DOT_SPACING = 22;
 const C = {
     text: '#e6e8ef', muted: '#9aa1b1', node: '#262a35', line: '#4b5163', main: '#5b8def',
     pr: '#5b8def', branch: '#56b6c2', planned: '#a78bfa', unknown: '#7d8495', draft: '#e0af68',
-    conflict: '#ff6b6b',
+    direct: '#ff6b6b', indirect: '#f0a04b',
 };
 
 // Kept across Streamlit reruns (every click reruns the script and redraws the component), so the
@@ -48,11 +48,15 @@ const style = [
     { selector: 'node.card.unknown', style: { 'border-style': 'dashed', 'border-color': C.unknown,
         'color': C.muted } },
     { selector: 'node.card.draft', style: { 'border-style': 'dotted', 'border-color': C.draft } },
-    { selector: 'node.card.conflict', style: { 'border-color': C.conflict } },
-    { selector: 'node.card.hover', style: { 'background-color': '#30354a' } },
-    { selector: 'node.card.related', style: {
-        'underlay-color': C.conflict, 'underlay-opacity': 0.22, 'underlay-padding': 7,
-        'underlay-shape': 'round-rectangle' } },
+    // Against my intention: my card glows, colliding cards are red (same files) or amber
+    // (they edit files that import mine), and everything else fades back.
+    { selector: 'node.card.mine', style: {
+        'border-color': C.draft, 'border-width': 3, 'underlay-color': C.draft, 'underlay-opacity': 0.25,
+        'underlay-padding': 7, 'underlay-shape': 'round-rectangle', 'font-weight': 700 } },
+    { selector: 'node.card.hit.direct', style: { 'border-color': C.direct, 'border-width': 3 } },
+    { selector: 'node.card.hit.indirect', style: { 'border-color': C.indirect, 'border-width': 3 } },
+    { selector: 'node.card.dim', style: { 'opacity': 0.35 } },
+    { selector: 'node.card.hover', style: { 'background-color': '#30354a', 'opacity': 1 } },
     { selector: 'node.card:selected', style: {
         'background-color': '#2f3b5c', 'underlay-color': C.main, 'underlay-opacity': 0.3,
         'underlay-padding': 7, 'underlay-shape': 'round-rectangle' } },
@@ -67,7 +71,8 @@ const style = [
     { selector: 'edge.overlap', style: {
         'curve-style': 'unbundled-bezier', 'control-point-distances': 'data(bend)',
         'control-point-weights': 0.5, 'source-endpoint': '50% 0%', 'target-endpoint': '50% 0%',
-        'line-color': C.conflict, 'width': 1.5, 'opacity': 0.55 } },
+        'line-color': C.direct, 'width': 2, 'opacity': 0.75 } },
+    { selector: 'edge.overlap.indirect', style: { 'line-color': C.indirect, 'line-style': 'dashed' } },
     { selector: 'edge.overlap.hover, edge.overlap.related', style: { 'width': 3, 'opacity': 1, 'z-index': 10 } },
 ];
 
@@ -149,7 +154,6 @@ export default function(component) {
             const node = id ? cy.getElementById(id) : null;
             if (!node || node.empty()) return;
             node.select();
-            for (const other of node.data('overlaps') || []) cy.getElementById(other).addClass('related');
             node.connectedEdges('.overlap').addClass('related');
         };
         highlight(data.selected);
