@@ -173,3 +173,14 @@ Checked: 49 tests pass; headless AppTest in mock mode: submitting the form rende
 
 **Kept / changed:** kept the AI's runner and cases. The AI's first fix (prompt: never list new files) changed nothing measurable over two runs, so it was dropped, as were two prompt changes for precision (v2–v4). Kept only the JSON parsing fix, which came from a real failure (R8).
 **Checked:** 81 tests pass (77 old + 4 new); 3 of the 4 new tests fail on the old parser. Suite run twice per version (10 runs); the key stays in the gitignored `.env` and appears in no result file.
+
+---
+
+## 2026-11-29 — CLAUDE.md and prompt documentation card `summary`
+
+**Who:** bbbguji · **Tool / model:** Claude Code, Claude Opus 5.5 · branch `docs/claude-md-prompt-card` · **Related:** CP2 (CLAUDE.md, prompt documentation card)
+
+1. "先更新最新進度後，做 CLAUDE.md 和 prompt documentation card。有任何問題都和我討論" → `CLAUDE.md` (commands, design rules, how to change the prompt, team process), `PROMPT_CARD.md` (what the AI does, how it is prompted, how it fails), one README line linking both.
+
+**Kept / changed:** kept the AI's structure. Removed two claims the eval data cannot support (confidence vs. correctness is not recorded); the rule "commit/push only when asked" was cut to "the author reads every changed line".
+**Checked:** every number in the card matches `evals/README.md`; 81 tests pass.
