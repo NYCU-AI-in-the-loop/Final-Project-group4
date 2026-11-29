@@ -162,3 +162,25 @@ Checked: 49 tests pass; headless AppTest in mock mode: submitting the form rende
 
 **Kept / changed:** kept the fix proposed in #21. The check added two things it did not list: non-ASCII paths came back as `"\347\231..."`, and with `git()` alone fixed, `python -m impactmap.cli > out.txt` crashed on "é" under cp950.
 **Checked:** 77 tests pass (70 old + 7 new) with `PYTHONUTF8=0` (cp950) and `1`; 6 of the 7 new tests fail on the old code under cp950. Streamlit (headless, mock mode, cp950) crashed before and works now; demo repo results are unchanged.
+
+---
+
+## 2026-11-29 — Team diagram and issue claims `new feature`
+
+**Who:** kiki · **Tool / model:** Claude Code, Claude Opus 5.5 · **Branch:** `feat/team-diagram` · **Related:** DECISIONS.md 2026-11-29 (four entries)
+
+### Prompts (original wording)
+
+1. "我在想現在的專案會不會互動性太低，能不能把它做成更合作的形式？給我一點建議：我目前想到的是想辦法讓它更貼近 git 的 graph 一點，同一個專案的眾人彼此可以看到之後的狀態之類的"
+   → AI suggested sharing planned work ("intents") and a lane view on top of git.
+2. "我斟酌一下 現在的狀態是這個專案很難用，而且我覺得重點很不明顯，感覺應該要有辦法讓大家看到現在在解的 issue 之類的，讓大家知道彼此正在忙什麼，避免會有 conflict 的狀態" / "然後他可以直接去 issue 下面留言說即將要動到什麼之類的"
+   → GitHub issues as the unit of work; a claim comment with a hidden JSON block as the shared state.
+3. "應該會以 git 的紀錄當成中心吧？ 他本質上是一個 git graph 然後拉出去說誰正在做什麼（連到 issue）" / "可不可以靠拖卡片來 rebase?"
+   → git graph backbone with issue cards; dragging to rebase becomes a preview only (deferred).
+4. "我覺得好像還是可以有輸入自己想動什麼的部分，就那個當作 issue 以外的另一種 input，但就式同時可以看到現在在被動的有哪些"
+   → the free-text Analyze stays and becomes a private draft card on the same diagram.
+5. "開始照 redesign.md 開始改，維持 atomtic commit" → AI asked two rounds of design questions; answers: scope = data layer + diagram, no CLI; link issues by PR closing keyword, then branch name; settings stay out of the sidebar; tests at the end; "都照你的建議" for the rest.
+
+**Kept / changed:** The proposal (kept locally, not in the repo) said "move settings to the sidebar"; changed after DECISIONS.md 2026-11-24 showed the sidebar was removed for lag. Cytoscape taxi edges were replaced with Python-placed corners after they drew crossing "ladders". AI escaped `--` in the hidden JSON as `\u002d` (a name containing `-->` would have ended the HTML comment) and kept that escape outside the f-string for Python 3.11.
+**Checked:** 77 existing tests pass after every commit (no new tests yet: deferred to a later commit, as agreed). Run on a Python 3.12 venv: the local `.venv` is Python 3.10, and Streamlit 1.67 needs 3.11+, so 8 UI tests fail there before and after this branch. Browser checks with headless Chrome in mock mode on the demo repo: the diagram renders 11 PRs + 1 branch; Analyze adds the draft card; the claim dialog shows the AI's files, overlaps and the exact comment. Posting was checked only with a fake `save_claim` (no comment was posted to any real repository); AppTest cannot click buttons inside `st.dialog`. The demo repo has no open issues, so the planned and unknown cards were checked with fake issue data.
+

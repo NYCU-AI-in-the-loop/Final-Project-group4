@@ -2,9 +2,20 @@
 
 ## Impact Map (Group 4 prototype)
 
-Describe a change before you code it. The AI predicts which files it touches; git shows which
-teammates have unmerged branches on those files or edited them recently, including files that
-*import* the predicted ones.
+Before you start, see who is touching the same code. The page opens with **Who is working on
+what**: a git graph of the base branch with one card per teammate's unmerged branch, open PR, or
+claimed GitHub issue, listing the files each touches. Cards that share files are outlined in red;
+click a card to see its files and overlaps.
+
+- **Claim an issue:** under "Issues you can take", Claim lets the AI guess the files from the issue
+  text; you edit the list, see overlaps, and read the exact comment before it is posted to the issue
+  (and you are assigned). Other people's Impact Map then show it as a planned card.
+- **Describe a change:** type a planned change and press Analyze. The predicted files become a
+  private draft card on the diagram (only you see it), with the affected-files table below,
+  including files that *import* the predicted ones.
+
+Branches are linked to issues by the PR's `Closes #N` / `Fixes #N`, otherwise by the branch name
+(`issue-30`, `30-add-export`).
 
 ### Setup and run
 
@@ -38,7 +49,11 @@ the results page without an API key: the AI step returns a fixed sample, everyth
 - `impactmap/repo_scan.py`: git facts: files, recent authors, CODEOWNERS, unmerged branches, import graph (Python, JS/TS)
 - `impactmap/predictor.py`: AI step (OpenAI / Claude, JSON output), keyword fallback, input checks
 - `impactmap/analyze.py`: combines both into a ranked report
-- `impactmap/github.py`: clone a GitHub URL and fetch open PR heads
+- `impactmap/github.py`: clone a GitHub URL and fetch open PR heads; read issues and claim comments,
+  link branches to issues, post/update a claim comment
+- `impactmap/claims.py`: claim comment format (`<!-- impactmap:v1 {...} -->`), build and parse
+- `impactmap/diagram.py`: cards (who works on what) and their positions on the git graph
+- `impactmap/team_diagram.py` / `team_diagram.js`: draws the diagram with Cytoscape.js (loaded from jsDelivr)
 - `impactmap/context.py`: repo docs for the AI (README/AGENTS.md/CLAUDE.md... at the root and one level down, cleaned and size-capped)
 - `impactmap/safety.py`: keeps secrets out of what is sent to the AI (skips `.env`/key files, hides key-like strings)
 - `impactmap/model_picker.py` / `model_picker.js`: model dropdown with individually disabled options
