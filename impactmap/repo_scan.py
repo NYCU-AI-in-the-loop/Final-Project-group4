@@ -135,6 +135,19 @@ def branch_commits(repo, base, branch):
     return fork, git(repo, "rev-list", "--first-parent", f"{base}..{branch}").split()[::-1]
 
 
+def commit_info(repo, shas):
+    """{sha: {"short", "subject", "author", "when"}} for the given commits, in one git call."""
+    if not shas:
+        return {}
+    out = git(repo, "show", "-s", "--format=%H%x1f%h%x1f%s%x1f%an%x1f%ar", *shas)
+    info = {}
+    for line in out.splitlines():
+        parts = line.split("\x1f")
+        if len(parts) == 5:
+            info[parts[0]] = dict(zip(("short", "subject", "author", "when"), parts[1:]))
+    return info
+
+
 # ---------- import graph (Python + JS/TS) ----------
 
 PY_IMPORT = re.compile(r"^\s*(?:from\s+(\.*[\w.]*)\s+import\s+([\w, ]+)|import\s+([\w.]+))", re.M)

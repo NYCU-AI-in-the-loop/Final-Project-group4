@@ -41,7 +41,7 @@ def api(path, method="GET", body=None):
 def open_prs(owner, name):
     """`branch` is the PR's head branch name and `body` its description: both link it to an issue."""
     return [{"number": p["number"], "title": p["title"], "login": p["user"]["login"],
-             "branch": p["head"]["ref"], "body": p["body"] or ""}
+             "branch": p["head"]["ref"], "body": p["body"] or "", "url": p["html_url"]}
             for p in api(f"/repos/{owner}/{name}/pulls?state=open&per_page=100")]
 
 
