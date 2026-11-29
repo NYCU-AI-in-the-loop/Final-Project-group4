@@ -246,3 +246,10 @@ def _normalize(parts):
         elif p != ".":
             out.append(p)
     return out
+
+
+def importers(repo, files, limit=20):
+    """Files that import any of `files` (one hop), excluding `files` themselves."""
+    targets = set(files)
+    graph = import_graph(repo, list_files(repo))
+    return sorted(f for f, imported in graph.items() if imported & targets and f not in targets)[:limit]
