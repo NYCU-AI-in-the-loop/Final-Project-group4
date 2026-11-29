@@ -49,7 +49,6 @@ def my_login():
     return github.current_login()
 
 
-RISK_COLOR = {"high": "#f4a6a6", "medium": "#f7d794", "low": "#d5e8d4"}
 # Affected files table, drawn as HTML so the risk word looks highlighted with a marker and
 # each file path gets a copy button on hover. Every value is HTML-escaped (paths, names and
 # branch names come from other people's repositories).
@@ -137,30 +136,9 @@ def affected_table(rows):
             + "".join(body) + "</tbody></table></div>" + COPY_JS)
 
 
-def to_dot(report):
-    lines = ["digraph G {", "rankdir=LR;", 'node [shape=box, style="rounded,filled", fontname="Helvetica"];']
-    for r in report.rows:
-        who = ", ".join(r.owners or [a for a, _ in r.recent]) or "no recent owner"
-        lines.append(f'"{r.path}" [label="{r.path}\\n{who}", fillcolor="{RISK_COLOR[r.risk]}"];')
-    for a, b in report.import_edges:
-        lines.append(f'"{a}" -> "{b}" [style=dashed, label="imports"];')
-    people = {}
-    for r in report.rows:
-        for branch, author in r.branches:
-            people.setdefault((branch, author), []).append(r.path)
-    for (branch, author), paths in people.items():
-        node = f"{author}\\n({branch})"
-        lines.append(f'"{node}" [shape=ellipse, fillcolor="#cfe2f3"];')
-        for p in paths:
-            lines.append(f'"{node}" -> "{p}" [color="#cc0000", label="editing"];')
-    lines.append("}")
-    return "\n".join(lines)
-
-
 st.set_page_config(page_title="Impact Map", layout="wide")
 st.title("Impact Map")
-st.caption("Describe a change before you code it. See which files it likely touches "
-           "and which teammates are working there.")
+st.caption("Before you start, see who is touching the same code.")
 
 available_providers = [p for p, name in KEY_NAMES.items() if os.getenv(name, "").strip()]
 if not mock.enabled():
@@ -171,18 +149,25 @@ if not mock.enabled():
             "(see `.env.example`), then restart Streamlit."
         )
 
-repo_input = st.text_input("GitHub URL or local repository path", value=DEFAULT_REPO)
-try:
-    repo, prs, repo_warnings = load_repo(repo_input)
-except Exception as e:
-    st.error(f"Could not open repository: {e}")
+# Settings stay under the title (not in the sidebar: toggling it lagged after an analysis),
+# collapsed so the diagram is the main thing on the page.
+with st.expander("Repository and settings"):
+    repo_input = st.text_input("GitHub URL or local repository path", value=DEFAULT_REPO)
+    try:
+        repo, prs, repo_warnings = load_repo(repo_input)
+        repo_error = None
+    except Exception as e:
+        repo_error = e
+    if not repo_error:
+        col_me, col_base, col_days = st.columns(3)
+        me = col_me.text_input("Your GitHub login (excluded from warnings)", value=my_login())
+        base = col_base.text_input("Base branch", value=repo_scan.default_base(repo))
+        days = col_days.number_input("Recent-author window (days)", 7, 365, 90)
+if repo_error:
+    st.error(f"Could not open repository: {repo_error}. Change it under \"Repository and settings\".")
     st.stop()
-col_me, col_base, col_days = st.columns(3)
-me = col_me.text_input("Your GitHub login (excluded from warnings)", value=my_login())
-base = col_base.text_input("Base branch", value=repo_scan.default_base(repo))
-days = col_days.number_input("Recent-author window (days)", 7, 365, 90)
-st.caption(f"{len(prs)} open PRs loaded as in-flight work." if prs else
-           "Local path: run `git fetch` there first so teammates' branches are up to date.")
+st.caption(f"`{repo_input}` · {len(prs)} open PRs loaded as in-flight work" if prs else
+           f"`{repo_input}` · local path: run `git fetch` there first so teammates' branches are up to date.")
 
 # A form so that Cmd/Ctrl+Enter in the text area runs the analysis; outside a form it only
 # applies the text and the button is not clicked.
@@ -285,7 +270,7 @@ def overlap_labels(files, skip_id):
     for c in cards:
         shared = sorted(set(files) & set(c.files))
         if c.id != skip_id and c.kind != "draft" and shared:
-            found.append((f"#{c.issue}" if c.issue else c.id.split(":", 1)[1], c.author, shared))
+            found.append((work_label(c), c.author, shared))
     return found
 
 
@@ -329,6 +314,49 @@ def claim_dialog(issue):
         st.rerun()
 
 
+
+
+def work_label(card):
+    return f"#{card.issue}" if card.issue else card.id.split(":", 1)[1]
+
+
+def show_card(card):
+    # Titles come from other people's PRs and issues: shown as plain text, not markdown.
+    st.text(f"{work_label(card)}  {card.title}")
+    st.caption(f"{card.author} · {diagram.STATUS[card.kind]}"
+               + (f" · issue #{card.issue}" if card.issue else "")
+               + (f" · claimed {card.since[:10]}" if card.since else ""))
+    for other_id, shared in card.overlaps.items():
+        other = next(c for c in cards if c.id == other_id)
+        st.warning(f"Overlaps with {work_label(other)} ({other.author}): " + ", ".join(f"`{f}`" for f in shared))
+    if card.files:
+        st.markdown("\n".join(f"- `{f}`" for f in card.files))
+    elif card.kind == "unknown":
+        st.info("Assigned, but nobody has listed the files yet: no claim comment and no commits.")
+
+
+def show_draft():
+    for w in saved_warnings + report.warnings:
+        st.warning(w)
+    label = {"ai": f"AI ({report.provider} · {report.model})", "mock": "MOCK data (AI not called)"}.get(
+        report.source, "keyword matching (not AI)")
+    st.info(f"Predicted files come from **{label}**. They are guesses: check them before acting.")
+    for r in (r for r in report.rows if r.risk == "high"):
+        who = ", ".join(f"{a} on `{b}`" for b, a in r.branches)
+        st.warning(f"`{r.path}` is also being edited by {who}. Consider talking to them before you start.")
+    st.html(affected_table(report.rows), unsafe_allow_javascript=True)
+
+
+# Details of the clicked card; right after an analysis, the draft's.
+selected = next((c for c in cards if c.id == selection.selected), draft)
+if selected is not None:
+    st.divider()
+    if selected is draft:
+        st.subheader("Your draft: affected files")
+        show_draft()
+    else:
+        show_card(selected)
+
 posted = st.session_state.pop("claim_posted", None)
 if posted:
     st.success(f"Claimed #{posted[0]}: {posted[1]}")
@@ -345,30 +373,3 @@ if takeable:
             text_col.text(f"#{issue['number']}  {issue['title']}")
             if button_col.button("Claim", key=f"claim:{issue['number']}"):
                 claim_dialog(issue)
-
-if result:
-    for w in saved_warnings + report.warnings:
-        st.warning(w)
-    label = {"ai": f"AI ({report.provider} · {report.model})", "mock": "MOCK data (AI not called)"}.get(
-        report.source, "keyword matching (not AI)")
-    st.info(f"Predicted files come from **{label}**. They are guesses: check them before acting.")
-
-    high = [r for r in report.rows if r.risk == "high"]
-    if high:
-        st.subheader("Potential conflicts")
-        for r in high:
-            who = ", ".join(f"{a} on `{b}`" for b, a in r.branches)
-            st.markdown(f"- `{r.path}` is also being edited by {who}. Consider talking to them before you start.")
-
-    st.subheader("Affected files")
-    st.html(affected_table(report.rows), unsafe_allow_javascript=True)
-
-    st.subheader("Impact map")
-    st.caption("Red = someone else's unmerged branch edits it; yellow = others edited it recently; "
-               "dashed arrows = imports.")
-    st.graphviz_chart(to_dot(report))
-
-    with st.expander(f"All unmerged branches by others ({len(report.branches)})"):
-        titles = {f"pr/{p['number']}": p["title"] for p in prs}
-        for b in report.branches:
-            st.markdown(f"- `{b.name}` by {b.author}: {len(b.files)} files  {titles.get(b.name, '')}")
