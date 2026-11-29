@@ -7,7 +7,7 @@ from dotenv import load_dotenv
 
 import os
 
-from impactmap import diagram, github, repo_scan, mock
+from impactmap import claims as claim_comments, diagram, github, repo_scan, mock
 from impactmap.analyze import analyze
 from impactmap.predictor import OffTopic, resolve_model, KEY_NAMES
 from impactmap.model_picker import model_picker
@@ -274,6 +274,77 @@ st.caption("Solid = branch or PR with commits; dashed = claimed or assigned issu
 if draft and st.button("Discard draft"):
     del st.session_state["analysis_result"]
     st.rerun()
+
+
+ISSUE_TEXT_LIMIT = 4000   # characters of an issue sent to the AI
+
+
+def overlap_labels(files, skip_id):
+    """[(label, author, shared files)] for the claim comment: other work touching `files`."""
+    found = []
+    for c in cards:
+        shared = sorted(set(files) & set(c.files))
+        if c.id != skip_id and c.kind != "draft" and shared:
+            found.append((f"#{c.issue}" if c.issue else c.id.split(":", 1)[1], c.author, shared))
+    return found
+
+
+@st.dialog("Claim issue", width="large")
+def claim_dialog(issue):
+    n = issue["number"]
+    st.markdown(f"**[#{n}]({issue['url']})**")
+    st.text(issue["title"])
+    if not me:
+        st.error("Fill in your GitHub login above (or set GITHUB_TOKEN in .env) first.")
+        return
+    files_key = f"claim_files:{repo_input}:{n}"
+    if files_key not in st.session_state:
+        text = f"{issue['title']}\n\n{issue['body']}"[:ISSUE_TEXT_LIMIT]
+        try:
+            with st.spinner("Asking the AI which files this issue will touch..."):
+                p, m = resolve_model(provider)
+                guess = analyze(repo, text, me=me, base=base, days=int(days), prs=prs, provider=p, model=m)
+            st.session_state[files_key] = "\n".join(r.path for r in guess.rows if r.kind == "predicted")
+        except (OffTopic, ValueError, RuntimeError) as e:
+            st.warning(f"Could not predict the files ({e}). List them yourself.")
+            st.session_state[files_key] = ""
+    listed = st.text_area("Files you expect to touch, one per line. The AI guessed these: check and edit them.",
+                          key=files_key, height=180)
+    files = [line.strip() for line in listed.splitlines() if line.strip()]
+    overlaps = overlap_labels(files, f"issue:{n}")
+    for label, author, shared in overlaps:
+        st.warning(f"{label} ({author}) also edits " + ", ".join(f"`{f}`" for f in shared))
+    body = claim_comments.build(me, files, overlaps)
+    st.caption(f"Posting adds this comment to #{n} (public) and assigns {me}:")
+    st.code(body, language="markdown")
+    if st.button("Post comment and assign me", type="primary", disabled=not files):
+        try:
+            url, warnings = github.save_claim(*github.parse_url(repo_input), n, body, login=me)
+        except github.WriteError as e:
+            st.error(str(e))
+            return
+        load_team.clear()
+        del st.session_state[files_key]
+        st.session_state["claim_posted"] = (n, url, warnings)
+        st.rerun()
+
+
+posted = st.session_state.pop("claim_posted", None)
+if posted:
+    st.success(f"Claimed #{posted[0]}: {posted[1]}")
+    for w in posted[2]:
+        st.warning(w)
+
+# Issues nobody has started: no branch, no claim comment, and not assigned to someone else.
+started = {c.issue for c in cards if c.kind in ("pr", "branch", "planned") and c.issue}
+takeable = [i for i in issues if i["number"] not in started and (not i["assignees"] or me in i["assignees"])]
+if takeable:
+    with st.expander(f"Issues you can take ({len(takeable)})", expanded=True):
+        for issue in takeable:
+            text_col, button_col = st.columns([8, 1], vertical_alignment="center")
+            text_col.text(f"#{issue['number']}  {issue['title']}")
+            if button_col.button("Claim", key=f"claim:{issue['number']}"):
+                claim_dialog(issue)
 
 if result:
     for w in saved_warnings + report.warnings:
