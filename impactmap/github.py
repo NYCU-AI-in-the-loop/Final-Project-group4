@@ -100,3 +100,16 @@ def issue_claims(owner, name, issues):
             if old is None or claim.updated_at >= old.updated_at:
                 found[issue["number"]] = claim
     return found, warnings
+
+
+def current_login():
+    """GitHub login that GITHUB_TOKEN belongs to, or "" without a usable token.
+
+    Git's user.name often differs from the GitHub login that PRs and assignees use.
+    """
+    if not os.getenv("GITHUB_TOKEN", "").strip():
+        return ""
+    try:
+        return api("/user")["login"]
+    except Exception:
+        return ""
