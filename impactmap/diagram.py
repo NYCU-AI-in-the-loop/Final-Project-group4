@@ -86,16 +86,35 @@ def find_overlaps(all_cards):
             b.overlaps[a.id] = shared
 
 
-def label(card):
+def work_label(card):
+    """Short name of a piece of work: "#24" for an issue, else the branch ("pr/2370"), or "your draft"."""
+    if card.kind == "draft":
+        return "your draft"
+    return f"#{card.issue}" if card.issue else card.id.split(":", 1)[1]
+
+
+def short_files(files, n=1):
+    names = [PurePosixPath(f).name for f in files]
+    return ", ".join(names[:n]) + (f" +{len(names) - n}" if len(names) > n else "")
+
+
+def label(card, by_id):
     head = (f"#{card.issue} " if card.issue else "") + f"{card.author} · {STATUS[card.kind]}"
-    title = card.title if len(card.title) <= 34 else card.title[:33] + "…"
+    title = _cut(card.title)
     names = [PurePosixPath(f).name for f in card.files]
     if not names:
         files = "files unknown" if card.kind == "unknown" else "no files listed"
     else:
         files = ", ".join(names[:2]) + (f" +{len(names) - 2}" if len(names) > 2 else "")
-    warn = f"⚠ overlaps {len(card.overlaps)}" if card.overlaps else ""
-    return "\n".join(x for x in (head, title, files, warn) if x)
+    # Name who it overlaps with, not just how many: that is who to talk to. One per line.
+    others = [_cut(f"⚠ {work_label(by_id[i])} · {by_id[i].author}") for i in card.overlaps]
+    if len(others) > 2:
+        others = others[:2] + [f"+{len(others) - 2} more"]
+    return "\n".join(x for x in (head, title, files, *others) if x)
+
+
+def _cut(text, n=36):
+    return text if len(text) <= n else text[:n - 1] + "…"
 
 
 def elements(main_commits, all_cards):
@@ -112,10 +131,15 @@ def elements(main_commits, all_cards):
     card_x = head_x + STEP * (MAX_DOTS + 2) + CARD_W / 2
 
     ordered = sorted(all_cards, key=lambda c: (LANE_ORDER.index(c.kind), x_of.get(c.fork, -1), c.id))
+    by_id = {c.id: c for c in all_cards}
+    row_of = {c.id: row for row, c in enumerate(ordered, start=1)}
+    y, bottom = 0, 0
     for row, card in enumerate(ordered, start=1):
-        y = row * LANE
-        text = label(card)
-        els.append({"data": {"id": card.id, "label": text, "w": CARD_W, "h": 16 * (text.count("\n") + 1) + 18,
+        text = label(card, by_id)
+        h = 15 * (text.count("\n") + 1) + 18
+        y = max(row * LANE, bottom + h / 2 + 16)   # taller cards push the next rows down
+        bottom = y + h / 2
+        els.append({"data": {"id": card.id, "label": text, "w": CARD_W, "h": h,
                              "overlaps": list(card.overlaps)},
                     "position": {"x": card_x, "y": y},
                     "classes": f"card {card.kind}" + (" conflict" if card.overlaps else "")})
@@ -147,4 +171,13 @@ def elements(main_commits, all_cards):
             previous = dot
         els.append({"data": {"source": previous, "target": card.id},
                     "classes": "attach" if card.commits else "fork future"})
-    return els, max(220, (len(ordered) + 1) * LANE + 40)
+    # Overlaps: a red arc on the right of the card column, labelled with the shared files.
+    # Arcs between rows further apart bow out further, so they nest instead of crossing.
+    for a, b in combinations(ordered, 2):
+        if b.id in a.overlaps:
+            gap = abs(row_of[b.id] - row_of[a.id])
+            els.append({"data": {"id": f"overlap:{a.id}|{b.id}", "source": a.id, "target": b.id,
+                                 # A bezier bows out half its control distance.
+                                 "label": short_files(a.overlaps[b.id]), "bend": -2 * (35 + 22 * gap)},
+                        "classes": "overlap"})
+    return els, max(220, int(bottom) + 60)

@@ -270,7 +270,7 @@ def overlap_labels(files, skip_id):
     for c in cards:
         shared = sorted(set(files) & set(c.files))
         if c.id != skip_id and c.kind != "draft" and shared:
-            found.append((work_label(c), c.author, shared))
+            found.append((diagram.work_label(c), c.author, shared))
     return found
 
 
@@ -316,19 +316,15 @@ def claim_dialog(issue):
 
 
 
-def work_label(card):
-    return f"#{card.issue}" if card.issue else card.id.split(":", 1)[1]
-
-
 def show_card(card):
     # Titles come from other people's PRs and issues: shown as plain text, not markdown.
-    st.text(f"{work_label(card)}  {card.title}")
+    st.text(f"{diagram.work_label(card)}  {card.title}")
     st.caption(f"{card.author} · {diagram.STATUS[card.kind]}"
                + (f" · issue #{card.issue}" if card.issue else "")
                + (f" · claimed {card.since[:10]}" if card.since else ""))
     for other_id, shared in card.overlaps.items():
         other = next(c for c in cards if c.id == other_id)
-        st.warning(f"Overlaps with {work_label(other)} ({other.author}): " + ", ".join(f"`{f}`" for f in shared))
+        st.warning(f"Overlaps with {diagram.work_label(other)} ({other.author}): " + ", ".join(f"`{f}`" for f in shared))
     if card.files:
         st.markdown("\n".join(f"- `{f}`" for f in card.files))
     elif card.kind == "unknown":

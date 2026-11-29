@@ -51,6 +51,13 @@ function style(c) {
         { selector: 'edge.main', style: { 'line-color': '#5b8def' } },
         { selector: 'edge.future', style: { 'line-style': 'dashed' } },
         { selector: 'edge.attach', style: { 'line-style': 'dotted', 'width': 1 } },
+        { selector: 'edge.overlap', style: {
+            'curve-style': 'unbundled-bezier', 'control-point-distances': 'data(bend)',
+            'control-point-weights': 0.5, 'source-endpoint': '50% 0%', 'target-endpoint': '50% 0%',
+            'line-color': '#e5534b', 'width': 1.5, 'opacity': 0.7,
+            'label': 'data(label)', 'font-size': 10, 'color': '#e5534b', 'text-background-color': c.panel,
+            'text-background-opacity': 1, 'text-background-padding': 2 } },
+        { selector: 'edge.overlap.related', style: { 'width': 3, 'opacity': 1, 'z-index': 10 } },
     ];
 }
 
@@ -76,11 +83,12 @@ export default function(component) {
         cy.nodes('.commit, .ref, .more, .elbow').unselectify();
 
         const highlight = (id) => {
-            cy.nodes().removeClass('related');
+            cy.elements().removeClass('related');
             const node = id ? cy.getElementById(id) : null;
             if (!node || node.empty()) return;
             node.select();
             for (const other of node.data('overlaps') || []) cy.getElementById(other).addClass('related');
+            node.connectedEdges('.overlap').addClass('related');
         };
         highlight(data.selected);
         cy.on('tap', 'node.card', (e) => {
