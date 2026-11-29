@@ -113,3 +113,34 @@ def current_login():
         return api("/user")["login"]
     except Exception:
         return ""
+
+
+# GitHub's closing keywords: "Closes #12", "fixes: #12", "Resolved #12" ...
+CLOSES_RE = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#(\d+)\b", re.I)
+# Last part of a branch name: "issue-30", "issue_30-x", "30-add-export", "30_fix".
+BRANCH_ISSUE_RE = re.compile(r"^(?:issue[-_]?(\d+)(?!\d)|(\d+)[-_])", re.I)
+
+
+def issue_in_branch_name(branch):
+    m = BRANCH_ISSUE_RE.match(branch.rsplit("/", 1)[-1])
+    return int(m.group(1) or m.group(2)) if m else None
+
+
+def link_issues(branch_names, prs, issue_numbers):
+    """{branch name: issue number} for branches that belong to an open issue.
+
+    A PR ref (pr/<n>) is linked by its description's closing keyword first, then by its head
+    branch name; other branches by their own name. Numbers that are not open issues are ignored.
+    A name like "release/2-rc" still links to #2 if #2 is open: branch names are only a hint.
+    """
+    by_ref = {f"pr/{p['number']}": p for p in prs}
+    open_numbers = set(issue_numbers)
+    links = {}
+    for name in branch_names:
+        pr = by_ref.get(name)
+        candidates = [int(n) for n in CLOSES_RE.findall(pr["body"])] if pr else []
+        candidates.append(issue_in_branch_name(pr["branch"] if pr else name))
+        found = next((n for n in candidates if n in open_numbers), None)
+        if found is not None:
+            links[name] = found
+    return links
