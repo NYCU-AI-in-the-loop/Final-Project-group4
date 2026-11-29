@@ -20,14 +20,32 @@ def parse_url(text):
     return (m.group(1), m.group(2)) if m else None
 
 
-def open_prs(owner, name):
-    req = urllib.request.Request(f"https://api.github.com/repos/{owner}/{name}/pulls?state=open&per_page=100",
-                                 headers={"Accept": "application/vnd.github+json"})
-    if os.getenv("GITHUB_TOKEN"):
-        req.add_header("Authorization", f"Bearer {os.environ['GITHUB_TOKEN']}")
+API = "https://api.github.com"
+
+
+def api(path):
+    """GET a GitHub REST API path; sends GITHUB_TOKEN when it is set."""
+    req = urllib.request.Request(API + path, headers={"Accept": "application/vnd.github+json"})
+    if os.getenv("GITHUB_TOKEN", "").strip():
+        req.add_header("Authorization", f"Bearer {os.environ['GITHUB_TOKEN'].strip()}")
     with urllib.request.urlopen(req, timeout=15) as resp:
-        return [{"number": p["number"], "title": p["title"], "login": p["user"]["login"]}
-                for p in json.load(resp)]
+        return json.load(resp)
+
+
+def open_prs(owner, name):
+    """`branch` is the PR's head branch name and `body` its description: both link it to an issue."""
+    return [{"number": p["number"], "title": p["title"], "login": p["user"]["login"],
+             "branch": p["head"]["ref"], "body": p["body"] or ""}
+            for p in api(f"/repos/{owner}/{name}/pulls?state=open&per_page=100")]
+
+
+def open_issues(owner, name):
+    """Open issues (not PRs: the issues API lists both) with their assignees' logins."""
+    return [{"number": i["number"], "title": i["title"], "login": i["user"]["login"],
+             "assignees": [a["login"] for a in i["assignees"]], "comments": i["comments"],
+             "url": i["html_url"]}
+            for i in api(f"/repos/{owner}/{name}/issues?state=open&per_page=100")
+            if "pull_request" not in i]
 
 
 def prepare(url, cache_dir=CACHE_DIR):
