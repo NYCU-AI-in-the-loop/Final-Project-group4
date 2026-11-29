@@ -44,11 +44,13 @@ function style(c) {
             'underlay-color': '#e5534b', 'underlay-opacity': 0.25, 'underlay-padding': 6 } },
         { selector: 'node:selected', style: {
             'underlay-color': '#5b8def', 'underlay-opacity': 0.3, 'underlay-padding': 6 } },
-        { selector: 'edge', style: {
-            'width': 2, 'line-color': c.line, 'curve-style': 'taxi', 'taxi-direction': 'horizontal' } },
-        { selector: 'edge.main', style: { 'line-color': '#5b8def', 'curve-style': 'straight' } },
+        // Invisible corner where a branch turns from "down from its base commit" to "along its row".
+        { selector: 'node.elbow', style: { 'width': 1, 'height': 1, 'opacity': 0, 'events': 'no' } },
+        // All edges are straight: Python places the corners, so the layout matches `git log --graph`.
+        { selector: 'edge', style: { 'width': 2, 'line-color': c.line, 'curve-style': 'straight' } },
+        { selector: 'edge.main', style: { 'line-color': '#5b8def' } },
         { selector: 'edge.future', style: { 'line-style': 'dashed' } },
-        { selector: 'edge.attach', style: { 'curve-style': 'straight', 'line-style': 'dotted', 'width': 1 } },
+        { selector: 'edge.attach', style: { 'line-style': 'dotted', 'width': 1 } },
     ];
 }
 
@@ -71,7 +73,7 @@ export default function(component) {
             autoungrabify: false, boxSelectionEnabled: false, wheelSensitivity: 0.3,
         });
         cy.nodes().not('.card').ungrabify();
-        cy.nodes('.commit, .ref, .more').unselectify();
+        cy.nodes('.commit, .ref, .more, .elbow').unselectify();
 
         const highlight = (id) => {
             cy.nodes().removeClass('related');

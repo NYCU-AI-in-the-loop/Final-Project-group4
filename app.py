@@ -7,10 +7,11 @@ from dotenv import load_dotenv
 
 import os
 
-from impactmap import github, repo_scan, mock
+from impactmap import diagram, github, repo_scan, mock
 from impactmap.analyze import analyze
 from impactmap.predictor import OffTopic, resolve_model, KEY_NAMES
 from impactmap.model_picker import model_picker
+from impactmap.team_diagram import team_diagram
 
 load_dotenv(Path(__file__).resolve().parent / ".env")
 
@@ -26,6 +27,26 @@ def load_repo(text):
     if not Path(text).is_dir():
         raise ValueError(f"{text} is neither a GitHub URL nor a local directory")
     return text, [], []
+
+
+@st.cache_data(ttl=120, show_spinner="Reading issues and claims from GitHub...")
+def load_team(text):
+    """(open issues, {issue: Claim}, warnings); empty for a local path."""
+    owner_name = github.parse_url(text)
+    if not owner_name:
+        return [], {}, []
+    try:
+        issues = github.open_issues(*owner_name)
+        claims, warnings = github.issue_claims(*owner_name, issues)
+    except Exception as e:
+        return [], {}, [f"Could not read issues from GitHub ({e}); the diagram shows branches only. "
+                        "Setting GITHUB_TOKEN in .env avoids rate limits."]
+    return issues, claims, warnings
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def my_login():
+    return github.current_login()
 
 
 RISK_COLOR = {"high": "#f4a6a6", "medium": "#f7d794", "low": "#d5e8d4"}
@@ -157,11 +178,28 @@ except Exception as e:
     st.error(f"Could not open repository: {e}")
     st.stop()
 col_me, col_base, col_days = st.columns(3)
-me = col_me.text_input("Your name or GitHub login (excluded from warnings)")
+me = col_me.text_input("Your GitHub login (excluded from warnings)", value=my_login())
 base = col_base.text_input("Base branch", value=repo_scan.default_base(repo))
 days = col_days.number_input("Recent-author window (days)", 7, 365, 90)
 st.caption(f"{len(prs)} open PRs loaded as in-flight work." if prs else
            "Local path: run `git fetch` there first so teammates' branches are up to date.")
+
+issues, claims, team_warnings = load_team(repo_input)
+st.subheader("Who is working on what")
+for w in team_warnings:
+    st.warning(w)
+try:
+    cards = diagram.cards(repo, base, prs, issues, claims, repo_scan.in_flight_branches(repo, base))
+    elements, height = diagram.elements(repo_scan.recent_commits(repo, base, diagram.MAIN_COMMITS), cards)
+except RuntimeError as e:
+    st.error(f"Could not read the git history: {e}")
+    st.stop()
+selection = team_diagram(key="team_diagram",
+                         data={"elements": elements, "height": height,
+                               "selected": st.session_state.get("team_diagram", {}).get("selected")},
+                         default={"selected": None}, on_selected_change=lambda: None)
+st.caption("Solid = branch or PR with commits; dashed = claimed or assigned issue, not started yet; "
+           "red = edits the same files as another card. Click a card to highlight what it overlaps with.")
 
 # A form so that Cmd/Ctrl+Enter in the text area runs the analysis; outside a form it only
 # applies the text and the button is not clicked.

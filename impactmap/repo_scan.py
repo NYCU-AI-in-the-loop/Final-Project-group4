@@ -124,6 +124,17 @@ def in_flight_branches(repo, base):
     return branches
 
 
+def recent_commits(repo, ref, n):
+    """Last `n` first-parent commits of `ref`, oldest first."""
+    return git(repo, "rev-list", "--first-parent", f"-n{n}", ref).split()[::-1]
+
+
+def branch_commits(repo, base, branch):
+    """(commit on `base` where `branch` forked, the branch's own commits oldest first)."""
+    fork = git(repo, "merge-base", base, branch).strip()
+    return fork, git(repo, "rev-list", "--first-parent", f"{base}..{branch}").split()[::-1]
+
+
 # ---------- import graph (Python + JS/TS) ----------
 
 PY_IMPORT = re.compile(r"^\s*(?:from\s+(\.*[\w.]*)\s+import\s+([\w, ]+)|import\s+([\w.]+))", re.M)

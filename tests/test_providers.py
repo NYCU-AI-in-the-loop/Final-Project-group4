@@ -13,6 +13,11 @@ def clean_env(monkeypatch):
     for key in ('AI_PROVIDER', 'OPENAI_MODEL', 'ANTHROPIC_MODEL', 'IMPACTMAP_MOCK',
                 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY'):
         monkeypatch.delenv(key, raising=False)
+    monkeypatch.delenv('GITHUB_TOKEN', raising=False)
+    # The UI reads issues and the token's login from GitHub; tests never touch the network.
+    from impactmap import github
+    monkeypatch.setattr(github, 'open_issues', lambda owner, name: [])
+    monkeypatch.setattr(github, 'current_login', lambda: '')
 
 
 def claude_client(payload, sent, stop='end_turn'):
@@ -242,4 +247,5 @@ def test_ui_invalid_provider_defaults_to_openai(monkeypatch, configured_provider
 
 
 def picker_data(app):
-    return json.loads(app.get('bidi_component')[0].proto.json)
+    # The page has several custom components; the model picker is the one with options.
+    return next(d for d in (json.loads(c.proto.json) for c in app.get('bidi_component')) if 'options' in d)
