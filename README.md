@@ -2,17 +2,24 @@
 
 ## Impact Map (Group 4 prototype)
 
-Before you start, see who is touching the same code. The page opens with **Who is working on
-what**: a git graph of the base branch with one card per teammate's unmerged branch, open PR, or
-claimed GitHub issue, listing the files each touches. Cards that share files are outlined in red;
-click a card to see its files and overlaps.
+Before you start, see who is touching the same code. Say what you want to do in one box, either
+a change (**"Add password reset by email"**) or an issue (**"I'm working on #12"**), and press
+Analyze. The **Who is working on what** board (a git graph with one card per teammate's unmerged
+branch, open PR, or claimed issue) then marks what collides with you:
 
-- **Claim an issue:** under "Issues you can take", Claim lets the AI guess the files from the issue
-  text; you edit the list, see overlaps, and read the exact comment before it is posted to the issue
-  (and you are assigned). Other people's Impact Map then show it as a planned card.
-- **Describe a change:** type a planned change and press Analyze. The predicted files become a
-  private draft card on the diagram (only you see it), with the affected-files table below,
-  including files that *import* the predicted ones.
+- **red**: work that edits the same files as you; **amber**: work that edits files that *import*
+  yours (no merge conflict, but your change may break it); everything else is dimmed.
+- Below the board, each collision is listed with whom to talk to, followed by your files.
+
+For "#12", the files come from its branch or claim comment if it has one (no AI call); otherwise
+the AI predicts them from the issue. If #12 is not claimed yet, **Claim #12** lets you edit the file
+list, see overlaps, and read the exact comment before it is posted to the issue (and you are
+assigned); other people's Impact Map then show it as a planned card. A free-text change is a
+private card that only you see. With nothing entered, the board just shows who works where.
+
+The board is a canvas: drag to move, scroll or use the zoom control, ⛶ for full screen. Cards show
+only the branch name and issue number; hover for title, author, files and collisions, click for
+details, double-click to open on GitHub.
 
 Branches are linked to issues by the PR's `Closes #N` / `Fixes #N`, otherwise by the branch name
 (`issue-30`, `30-add-export`).

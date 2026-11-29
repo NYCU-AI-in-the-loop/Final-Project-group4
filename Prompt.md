@@ -184,3 +184,21 @@ Checked: 49 tests pass; headless AppTest in mock mode: submitting the form rende
 **Kept / changed:** The proposal (kept locally, not in the repo) said "move settings to the sidebar"; changed after DECISIONS.md 2026-11-24 showed the sidebar was removed for lag. Cytoscape taxi edges were replaced with Python-placed corners after they drew crossing "ladders". AI escaped `--` in the hidden JSON as `\u002d` (a name containing `-->` would have ended the HTML comment) and kept that escape outside the f-string for Python 3.11.
 **Checked:** 77 existing tests pass after every commit (no new tests yet: deferred to a later commit, as agreed). Run on a Python 3.12 venv: the local `.venv` is Python 3.10, and Streamlit 1.67 needs 3.11+, so 8 UI tests fail there before and after this branch. Browser checks with headless Chrome in mock mode on the demo repo: the diagram renders 11 PRs + 1 branch; Analyze adds the draft card; the claim dialog shows the AI's files, overlaps and the exact comment. Posting was checked only with a fake `save_claim` (no comment was posted to any real repository); AppTest cannot click buttons inside `st.dialog`. The demo repo has no open issues, so the planned and unknown cards were checked with fake issue data.
 
+---
+
+## 2026-11-29 — Board as a whiteboard; collisions against one intention `new feature`
+
+**Who:** kiki · **Tool / model:** Claude Code, Claude Opus 5.5 · **Branch:** `feat/team-diagram` · **Related:** DECISIONS.md 2026-11-29 (collisions against one intention)
+
+### Prompts (original wording)
+
+1. "現在圖片那邊呈現太少資訊了" → AI asked which information; answer: who it overlaps with → names on cards and labelled arcs.
+2. "我想像的 graph 區應該是可以隨意拖曳滑動的，風格上像這樣：… 一眼看到的只有那個 branch 相關的 branch name 跟 issue number，更細節的地方需要靠 hover 來顯示，或是去點那個 PR 的文字之類的" (with a screenshot of a dark whiteboard UI as style reference) → dark dotted pannable canvas, compact cards, hover tips, double-click to GitHub.
+3. "Who is working on what 的視窗應該要更長更大（或是甚至可以按個按鈕extend full screen 他的定位更像一塊白板" → board at least 75% of the window, full-screen button.
+4. "這個的預設值我希望是展開的" (Repository and settings) → expander starts open.
+5. "本來的 affected file 跟其他的 graph 以外的事不是都不見了？" → AI found the table only showed while the draft was selected (a bug) and that the graphviz map was removed on purpose.
+6. "現在如果我都沒有input text 進去，這樣要分析什麼？我們不是希望要分析 conflict 嗎？" / "不輸入的時候其實不應該要分析東西，一定要輸入 … 「我現在想要做 .... 的功能」「我正在寫 #12 的 issue 」接下來的圖都是根據會不會跟這個 intention 撞到來 analyze" → AI asked four questions; answers: neutral board without input, one text box, highlight only my collisions, fold claiming into the input.
+
+**Kept / changed:** AI proposed a mode switch for the two kinds of input; the team chose one text box. AI's first board design compared every pair of cards; replaced by collisions against the intention. Inside Streamlit's shadow DOM, Cytoscape's hover events never fire, so hover is tracked on the canvas element; headless Chrome refuses real full screen, so a window-filling fallback was added.
+**Checked:** 77 existing tests pass after each commit (Python 3.12 venv; no new tests yet). AppTest with fake issue data: no input (neutral), "#7" with a claim (no AI call, its card marked as mine), free text, "#9" unclaimed (Claim #9 shown), "#99" unknown (warning). Headless Chrome: pan, hover tips on cards, commits and arcs, click keeps the view, window-filling full screen. Not checked: real browser full screen, wheel zoom, double-click opening GitHub.
+
