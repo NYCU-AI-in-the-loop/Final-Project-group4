@@ -99,9 +99,10 @@ function startView(cy) {
         return;
     }
     cy.fit(undefined, 24);
-    if (cy.zoom() > 1) {                // few cards on a big board: do not blow them up
+    if (cy.zoom() > 1) {                // few cards on a big board: normal size, at the top
+        const bb = cy.elements().boundingBox();
         cy.zoom(1);
-        cy.center();
+        cy.pan({ x: (cy.width() - bb.w) / 2 - bb.x1, y: 24 - bb.y1 });
     } else if (cy.zoom() < MIN_START_ZOOM) {   // too small to read: start readable at the top-left
         const bb = cy.elements().boundingBox();
         cy.zoom(MIN_START_ZOOM);
