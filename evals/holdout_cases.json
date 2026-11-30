@@ -1,0 +1,55 @@
+{
+ "repo": "https://github.com/fastapi/full-stack-fastapi-template",
+ "commit": "77e550a",
+ "note": "Pick hold-out replay commits (rule fixed before any results) and write evals/holdout_cases.json.\n\nRule: newest first, before the dev-set commit 77e550a, committed 2023 or later; skip R1-R10; skip test/tooling/move/removal/docs\ncommits; 2-10 modified files (same exclusions as the suite); PR body >= 120 chars after removing\ntemplate sections; strata by modified files: 2 files x4, 3-4 x3, 5-10 x3.\nDescription = PR title (emoji and \"(#n)\" removed) + cleaned PR body.",
+ "cases": [
+  {
+   "id": "H1",
+   "kind": "hold-out replay (2 files)",
+   "replay": "f369a27",
+   "description": "Fix Sonner toast theme sync\n\n## Summary\n- Sonner imported \\`useTheme\\` from \\`next-themes\\`, but the app only wraps the custom \\`ThemeProvider\\`, so toast theme always fell back to OS \\`system\\`.\n- Wire Sonner to \\`@/components/theme-provider\\` and remove unused \\`next-themes\\`.\n## Test plan\n- [x] Light / Dark / System appearance\n- [x] Success and error toasts match app theme when OS preference differs"
+  },
+  {
+   "id": "H2",
+   "kind": "hold-out replay (2 files)",
+   "replay": "9fe3a4d",
+   "description": "Update `items.py` to return status code `403` in case of insufficient permissions\n\nChange error 400 to error 403 when not enough permissions when requesting items. I think it is better a 403 than a 400 (bad request)."
+  },
+  {
+   "id": "H3",
+   "kind": "hold-out replay (2 files)",
+   "replay": "4cab9e9",
+   "description": "Handle non-existing user IDs in `read_user_by_id`\n\nFix an issue where `read_user_by_id` would fail to return if the requested user ID did not exist.\n* Return `404 - Not Found` when ID does not exist.\n* Request without sufficient permission will always result in `403 - Unauthorized`.\n* Add tests to test requesting non-existing user IDs as superuser and normal user."
+  },
+  {
+   "id": "H4",
+   "kind": "hold-out replay (2 files)",
+   "replay": "953e9e5",
+   "description": "Remove modify id script in favor of openapi-ts config\n\nThis PR removes the modify-id script; this is now handled by a custom config for `openapi-ts`.\nThe behaviour is slightly different, as we are now only renaming the methods and not the types, which is better in cases where we have operations with the same name; see #1429's `create_user` for an example :)"
+  },
+  {
+   "id": "H5",
+   "kind": "hold-out replay (4 files)",
+   "replay": "b0ccf1e",
+   "description": "Add react-email for email templates\n\n## Description\nMigrated the MJML email templates to React Email under `packages/react-email/`, replaced the built HTML in backend/app/email-templates/, and made other related tweaks."
+  },
+  {
+   "id": "H6",
+   "kind": "hold-out replay (3 files)",
+   "replay": "c38581c",
+   "description": "Abstraction of specific AddModal component out of the Navbar\n\nThis PR aims to generalize the NavBar component allowing it to receive a Modal that handles the \"Add\" flow leaving the Modal control to the NavBar."
+  },
+  {
+   "id": "H7",
+   "kind": "hold-out replay (3 files)",
+   "replay": "c31a12c",
+   "description": "Use suspense for items page\n\nI've also added a very simple skeleton\nhttps://github.com/tiangolo/full-stack-fastapi-template/assets/667029/391d693d-9a00-467d-9cb6-e53d249b4b96"
+  },
+  {
+   "id": "H8",
+   "kind": "hold-out replay (7 files)",
+   "replay": "79d240f",
+   "description": "Simplify domains with `api.example.com` for API and `dashboard.example.com` for frontend, improve local development with `localhost`\n\nSimplify local development with the same ports as local reloading servers, this way it's easier to swap the Docker frontend for the local frontend and the Docker server for a local `fastapi dev` server or similar.\nHaving separated domains also opens the possibilities for deploying things even on different servers."
+  }
+ ]
+}
