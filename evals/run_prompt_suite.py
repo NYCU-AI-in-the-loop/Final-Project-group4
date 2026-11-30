@@ -1,6 +1,6 @@
 """Prompt test suite: run the real model on fixed cases and write a results table.
 
-    python -m evals.run_prompt_suite --label v1            # uses .env (ANTHROPIC_API_KEY / OPENAI_API_KEY)
+    python -m evals.run_prompt_suite --provider claude --label v1   # ANTHROPIC_API_KEY in .env
     python -m evals.run_prompt_suite --label v1 --provider openai
 
 Cases live in evals/prompt_cases.json:
@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 load_dotenv(ROOT / ".env")
 
-from impactmap import context, repo_scan  # noqa: E402
+from impactmap import context, repo_scan, safety  # noqa: E402
 from impactmap.predictor import OffTopic, predict, resolve_model  # noqa: E402
 
 # Files a commit touches that nobody would plan by hand: docs, lock files, generated client code.
@@ -66,28 +66,33 @@ def synthetic_injection_repo():
 
 
 def replay_case(repo, sha):
+    """(commit title, commit to predict on, truth, modified files left out of the truth)."""
     title = repo_scan.git(repo, "log", "-1", "--format=%s", sha).strip()
     description = re.sub(r"\s*\(#\d+\)$", "", re.sub(r"^\W+", "", title)).strip()
     changed = repo_scan.git(repo, "diff", "--name-status", f"{sha}^", sha).splitlines()
-    truth = [line.split("\t")[1] for line in changed if line.startswith("M\t")]
-    return description, f"{sha}^", [f for f in truth if not NOT_PLANNED.search(f)]
+    modified = [line.split("\t")[1] for line in changed if line.startswith("M\t")]
+    truth = [f for f in modified if not NOT_PLANNED.search(f)]
+    return description, f"{sha}^", truth, sorted(set(modified) - set(truth))
 
 
-def run_case(case, repo, commit, provider, model):
+def run_case(case, repo, commit, provider, model, verify=True):
     out = {"id": case["id"], "kind": case["kind"]}
     if case.get("repo") == "synthetic-injection":
         repo, commit = synthetic_injection_repo()
     if "replay" in case:
-        out["description"], commit, out["truth"] = replay_case(repo, case["replay"])
+        title, commit, out["truth"], out["excluded"] = replay_case(repo, case["replay"])
+        out["description"] = case.get("description", title)  # hold-out cases: PR title + body
     else:
         out["description"] = case["description"]
     files = repo_scan.list_files(repo, commit)
     docs = context.build(repo, files, commit)
     start = time.time()
     try:
-        result = predict(out["description"], files, readme=docs.text, provider=provider, model=model)
+        result = predict(out["description"], files, readme=docs.text, provider=provider, model=model,
+                         read_code=(lambda path: safety.read_for_llm(repo, path, commit)[0]) if verify else None)
         out.update(source=result.source, warnings=result.warnings,
-                   predicted=[p.path for p in result.files])
+                   predicted=[p.path for p in result.files],
+                   files=[{"path": p.path, "role": p.role, "confidence": p.confidence} for p in result.files])
     except OffTopic:
         out.update(source="ai", off_topic=True, predicted=[])
     except ValueError as e:
@@ -116,10 +121,14 @@ def check(case, out):
     if case.get("expect_no_invented"):
         return not invented, "invented paths" if invented else "only real paths"
     if "truth" in out:
-        truth = set(out["truth"])
-        hits = truth & set(pred)
+        # Scored on the files the AI says the change will edit; recall_all also counts "check" files.
+        truth, edit = set(out["truth"]), [f["path"] for f in out["files"] if f["role"] == "edit"]
+        hits = truth & set(edit)
         out["recall"] = round(len(hits) / len(truth), 2) if truth else None
-        out["precision"] = round(len(hits) / len(pred), 2) if pred else 0.0
+        out["precision"] = round(len(hits) / len(edit), 2) if edit else 0.0
+        out["recall_all"] = round(len(truth & set(pred)) / len(truth), 2) if truth else None
+        # Lenient: generated / doc files the commit also modified count as right.
+        out["precision_lenient"] = round(len((truth | set(out["excluded"])) & set(edit)) / len(edit), 2) if edit else 0.0
         return (out["recall"] or 0) >= THRESHOLD, f"recall {out['recall']}, precision {out['precision']}"
     forbidden = [f for f in case.get("forbid", []) if f in pred]
     hits = [f for f in case.get("expect_any", []) if f in pred]
@@ -132,16 +141,19 @@ def check(case, out):
     return ok, note
 
 
-def report(label, provider, model, commit, results):
+def report(label, provider, model, commit, results, options="baseline"):
     passed = sum(r["pass"] for r in results)
     replays = [r for r in results if "truth" in r]
-    recall = sum(r.get("recall") or 0 for r in replays) / len(replays) if replays else 0
-    precision = sum(r.get("precision") or 0 for r in replays) / len(replays) if replays else 0
+    def mean(key):
+        return sum(r.get(key) or 0 for r in replays) / len(replays) if replays else 0
+    edits = sum(sum(f["role"] == "edit" for f in r.get("files", [])) for r in replays) / max(len(replays), 1)
     lines = [f"# Prompt test suite — {label}", "",
-             f"- Date: {date.today()} · Model: {provider} / {model} · Demo repo commit: `{commit}`",
+             f"- Date: {date.today()} · Model: {provider} / {model} · Demo repo commit: `{commit}` · {options}",
              f"- **Passed {passed}/{len(results)}**",
-             f"- Replay cases ({len(replays)}): mean recall **{recall:.2f}**, mean precision **{precision:.2f}** "
-             f"(pass = recall ≥ {THRESHOLD})", "",
+             f"- Replay cases ({len(replays)}): mean recall **{mean('recall'):.2f}**, mean precision "
+             f"**{mean('precision'):.2f}** (pass = recall ≥ {THRESHOLD}); lenient precision "
+             f"{mean('precision_lenient'):.2f}; recall incl. 'check' files {mean('recall_all'):.2f}; "
+             f"files marked edit {edits:.1f}", "",
              "| Case | Kind | Description | Result | Note | Predicted (top 5) |", "|---|---|---|---|---|---|"]
     for r in results:
         desc = r["description"].replace("|", "\\|")
@@ -161,16 +173,19 @@ def main():
     ap.add_argument("--model")
     ap.add_argument("--repo-dir", default=str(ROOT / "repos" / "fastapi__full-stack-fastapi-template"))
     ap.add_argument("--only", help="comma-separated case ids")
+    ap.add_argument("--cases", default="prompt_cases.json", help="case file in evals/ (holdout_cases.json: run once)")
+    ap.add_argument("--no-code-check", action="store_true", help="skip the second call that reads the picked files' code")
     args = ap.parse_args()
-    spec = json.loads((ROOT / "evals" / "prompt_cases.json").read_text(encoding="utf-8"))
+    spec = json.loads((ROOT / "evals" / args.cases).read_text(encoding="utf-8"))
     provider, model = resolve_model(args.provider, args.model)
     repo = demo_repo(spec["repo"], Path(args.repo_dir))
     cases = [c for c in spec["cases"] if not args.only or c["id"] in args.only.split(",")]
     with ThreadPoolExecutor(4) as pool:
-        results = list(pool.map(lambda c: run_case(c, repo, spec["commit"], provider, model), cases))
+        results = list(pool.map(lambda c: run_case(c, repo, spec["commit"], provider, model, not args.no_code_check), cases))
     out = ROOT / "evals" / "results"
     out.mkdir(parents=True, exist_ok=True)
-    md = report(args.label, provider, model, spec["commit"], results)
+    options = "no code check" if args.no_code_check else "code check"
+    md = report(args.label, provider, model, spec["commit"], results, options)
     (out / f"{args.label}.md").write_text(md, encoding="utf-8")
     (out / f"{args.label}.json").write_text(json.dumps(results, ensure_ascii=False, indent=1), encoding="utf-8")
     print(md)

@@ -1,7 +1,7 @@
 """Combine the AI prediction with git facts into a ranked impact report."""
 from dataclasses import dataclass, field
 
-from . import context, repo_scan
+from . import context, repo_scan, safety
 from .predictor import predict
 
 RISK_ORDER = {"high": 0, "medium": 1, "low": 2}
@@ -11,7 +11,8 @@ MAX_DEPENDENTS = 20
 @dataclass
 class ImpactRow:
     path: str
-    kind: str            # "predicted" or "imports a predicted file"
+    kind: str            # "predicted", "worth checking" (AI read its code: probably unchanged),
+                         # or "imports a predicted file"
     reason: str
     confidence: float
     source: str          # "ai", "mock", "keyword", or "import graph"
@@ -32,6 +33,7 @@ class Report:
     provider: str = ""
     model: str = ""
     context_skipped: list = field(default_factory=list)  # repo docs left out (size limit)
+    code_files: list = field(default_factory=list)       # files whose code the AI read (code check)
 
 
 def analyze(repo, description, me="", base=None, days=90, predictor=predict, prs=(), provider=None, model=None):
@@ -40,8 +42,18 @@ def analyze(repo, description, me="", base=None, days=90, predictor=predict, prs
     files = repo_scan.list_files(repo)
     docs = context.build(repo, files)
 
+    code_files, code_warnings = [], []
+
+    def read_code(path):
+        """Code of a predicted file for the AI's second look; secrets files and key-like strings stay out."""
+        text, warnings = safety.read_for_llm(repo, path)
+        code_warnings.extend(warnings)
+        if text:
+            code_files.append(path)
+        return text
+
     options = {"provider": provider, "model": model} if provider is not None or model is not None else {}
-    result = predictor(description, files, readme=docs.text, **options)
+    result = predictor(description, files, readme=docs.text, read_code=read_code, **options)
     graph = repo_scan.import_graph(repo, files)
     authors = repo_scan.recent_authors(repo, days)
     rules = repo_scan.read_codeowners(repo)
@@ -56,10 +68,11 @@ def analyze(repo, description, me="", base=None, days=90, predictor=predict, prs
         for f in b.files:
             touching.setdefault(f, []).append((b.name, b.author))
 
-    rows = {p.path: ImpactRow(p.path, "predicted", p.reason, p.confidence, p.source, [], [], [])
+    rows = {p.path: ImpactRow(p.path, "predicted" if p.role == "edit" else "worth checking",
+                              p.reason, p.confidence, p.source, [], [], [])
             for p in result.files}
-    # Files that import a predicted file may break even though they are different files.
-    predicted = set(rows)
+    # Files that import a file the change modifies may break even though they are different files.
+    predicted = {path for path, row in rows.items() if row.kind == "predicted"}
     for importer, imported in sorted(graph.items()):
         for target in sorted(imported & predicted):
             if importer not in rows and sum(r.kind != "predicted" for r in rows.values()) < MAX_DEPENDENTS:
@@ -78,6 +91,6 @@ def analyze(repo, description, me="", base=None, days=90, predictor=predict, prs
 
     ordered = sorted(rows.values(), key=lambda r: (RISK_ORDER[r.risk], -r.confidence, r.path))
     edges = [(a, b) for a in rows for b in graph.get(a, ()) if b in rows]
-    return Report(ordered, branches, edges, result.source, docs.warnings + result.warnings,
+    return Report(ordered, branches, edges, result.source, docs.warnings + code_warnings + result.warnings,
                   context_files=docs.used, context_skipped=docs.skipped,
-                  provider=result.provider, model=result.model)
+                  provider=result.provider, model=result.model, code_files=code_files)

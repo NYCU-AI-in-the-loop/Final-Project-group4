@@ -82,7 +82,7 @@ def test_analyze_reports_which_docs_were_used(repo):  # noqa: F811
     run(repo, "commit", "-m", "web docs")
     seen = {}
 
-    def spy(description, files, readme=""):
+    def spy(description, files, readme="", **kw):
         seen["readme"] = readme
         client = fake_client({"off_topic": False, "files": [
             {"path": "api/auth.py", "reason": "x", "confidence": 0.9}]})

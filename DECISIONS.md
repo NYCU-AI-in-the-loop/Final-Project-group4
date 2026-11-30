@@ -55,3 +55,7 @@
 ## 2026-11-29 — Prompt test suite on the real model; keep the prompt, fix JSON parsing
 **What:** `evals/` runs 22 cases (5 typical, 7 edge, 10 replays of real demo-repo commits) on Claude and records pass/fail, precision and recall. The model's JSON is now read even with text around it.
 **Why:** Unit tests use fake model replies, so they never showed how the prompt behaves. Replays give recall 0.80–0.85 (CP1 threshold 0.6) but precision 0.32–0.36. Rejected: three prompt changes for precision (v2–v4 in `evals/README.md`): at best 0.45 precision, with lower recall or more invented paths; a missed file is worse than an extra warning. Led by bbbguji.
+
+## 2026-11-30 — Code check: the AI reads the code of the files it picked
+**What:** A second model call sends the code of the (up to 15) files picked from paths, through `safety.read_for_llm`, and the AI marks each `edit` or `check`. `check` files rank one risk level lower, and only `edit` files pull in the files that import them. The UI still shows both in one table (next PR).
+**Why:** Precision was 0.33, below the CP1 target of 0.6. On 8 hold-out replays never used for tuning, precision 0.80 and recall 0.81 (was 0.81). Rejected: `edit`/`check` in one call (0.72 / 0.65), confidence ≥ 0.5 (0.64 / 0.69), function names next to paths (no gain, so PR3 file cards are dropped). Cost: one more call, about 3–5 s, up to 50,000 characters of code. Recall drops to 0.59 with title-only descriptions (`evals/README.md`). Led by bbbguji.

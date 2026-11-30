@@ -1,0 +1,582 @@
+[
+ {
+  "id": "H1",
+  "kind": "hold-out replay (2 files)",
+  "truth": [
+   "frontend/package.json",
+   "frontend/src/components/ui/sonner.tsx"
+  ],
+  "excluded": [
+   "bun.lock"
+  ],
+  "description": "Fix Sonner toast theme sync\n\n## Summary\n- Sonner imported \\`useTheme\\` from \\`next-themes\\`, but the app only wraps the custom \\`ThemeProvider\\`, so toast theme always fell back to OS \\`system\\`.\n- Wire Sonner to \\`@/components/theme-provider\\` and remove unused \\`next-themes\\`.\n## Test plan\n- [x] Light / Dark / System appearance\n- [x] Success and error toasts match app theme when OS preference differs",
+  "source": "ai",
+  "warnings": [
+   "Ignored 1 path(s) the AI suggested that do not exist: frontend/bun.lock"
+  ],
+  "predicted": [
+   "frontend/src/components/ui/sonner.tsx",
+   "frontend/src/components/theme-provider.tsx",
+   "frontend/package.json",
+   "frontend/src/components/Common/Appearance.tsx",
+   "frontend/src/main.tsx",
+   "frontend/src/routes/__root.tsx"
+  ],
+  "files": [
+   {
+    "path": "frontend/src/components/ui/sonner.tsx",
+    "role": "edit",
+    "confidence": 0.95
+   },
+   {
+    "path": "frontend/src/components/theme-provider.tsx",
+    "role": "check",
+    "confidence": 0.7
+   },
+   {
+    "path": "frontend/package.json",
+    "role": "edit",
+    "confidence": 0.6
+   },
+   {
+    "path": "frontend/src/components/Common/Appearance.tsx",
+    "role": "check",
+    "confidence": 0.3
+   },
+   {
+    "path": "frontend/src/main.tsx",
+    "role": "check",
+    "confidence": 0.3
+   },
+   {
+    "path": "frontend/src/routes/__root.tsx",
+    "role": "check",
+    "confidence": 0.25
+   }
+  ],
+  "seconds": 5.4,
+  "recall": 1.0,
+  "precision": 1.0,
+  "recall_all": 1.0,
+  "precision_lenient": 1.0,
+  "pass": true,
+  "note": "recall 1.0, precision 1.0"
+ },
+ {
+  "id": "H2",
+  "kind": "hold-out replay (2 files)",
+  "truth": [
+   "backend/app/api/routes/items.py",
+   "backend/tests/api/routes/test_items.py"
+  ],
+  "excluded": [],
+  "description": "Update `items.py` to return status code `403` in case of insufficient permissions\n\nChange error 400 to error 403 when not enough permissions when requesting items. I think it is better a 403 than a 400 (bad request).",
+  "source": "ai",
+  "warnings": [],
+  "predicted": [
+   "backend/app/api/routes/items.py",
+   "backend/tests/api/routes/test_items.py",
+   "backend/app/api/deps.py",
+   "frontend/src/client/sdk.gen.ts"
+  ],
+  "files": [
+   {
+    "path": "backend/app/api/routes/items.py",
+    "role": "edit",
+    "confidence": 0.9
+   },
+   {
+    "path": "backend/tests/api/routes/test_items.py",
+    "role": "check",
+    "confidence": 0.7
+   },
+   {
+    "path": "backend/app/api/deps.py",
+    "role": "check",
+    "confidence": 0.35
+   },
+   {
+    "path": "frontend/src/client/sdk.gen.ts",
+    "role": "check",
+    "confidence": 0.2
+   }
+  ],
+  "seconds": 3.9,
+  "recall": 0.5,
+  "precision": 1.0,
+  "recall_all": 1.0,
+  "precision_lenient": 1.0,
+  "pass": false,
+  "note": "recall 0.5, precision 1.0"
+ },
+ {
+  "id": "H3",
+  "kind": "hold-out replay (2 files)",
+  "truth": [
+   "backend/app/api/routes/users.py",
+   "backend/tests/api/routes/test_users.py"
+  ],
+  "excluded": [],
+  "description": "Handle non-existing user IDs in `read_user_by_id`\n\nFix an issue where `read_user_by_id` would fail to return if the requested user ID did not exist.\n* Return `404 - Not Found` when ID does not exist.\n* Request without sufficient permission will always result in `403 - Unauthorized`.\n* Add tests to test requesting non-existing user IDs as superuser and normal user.",
+  "source": "ai",
+  "warnings": [],
+  "predicted": [
+   "backend/app/api/routes/users.py",
+   "backend/tests/api/routes/test_users.py",
+   "backend/app/crud.py",
+   "backend/app/api/deps.py",
+   "backend/tests/utils/user.py",
+   "frontend/src/client/sdk.gen.ts"
+  ],
+  "files": [
+   {
+    "path": "backend/app/api/routes/users.py",
+    "role": "edit",
+    "confidence": 0.9
+   },
+   {
+    "path": "backend/tests/api/routes/test_users.py",
+    "role": "edit",
+    "confidence": 0.85
+   },
+   {
+    "path": "backend/app/crud.py",
+    "role": "check",
+    "confidence": 0.3
+   },
+   {
+    "path": "backend/app/api/deps.py",
+    "role": "check",
+    "confidence": 0.3
+   },
+   {
+    "path": "backend/tests/utils/user.py",
+    "role": "check",
+    "confidence": 0.2
+   },
+   {
+    "path": "frontend/src/client/sdk.gen.ts",
+    "role": "check",
+    "confidence": 0.15
+   }
+  ],
+  "seconds": 4.7,
+  "recall": 1.0,
+  "precision": 1.0,
+  "recall_all": 1.0,
+  "precision_lenient": 1.0,
+  "pass": true,
+  "note": "recall 1.0, precision 1.0"
+ },
+ {
+  "id": "H4",
+  "kind": "hold-out replay (2 files)",
+  "truth": [
+   "frontend/openapi-ts.config.ts",
+   "scripts/generate-client.sh"
+  ],
+  "excluded": [
+   "frontend/src/client/sdk.gen.ts",
+   "frontend/src/client/types.gen.ts"
+  ],
+  "description": "Remove modify id script in favor of openapi-ts config\n\nThis PR removes the modify-id script; this is now handled by a custom config for `openapi-ts`.\nThe behaviour is slightly different, as we are now only renaming the methods and not the types, which is better in cases where we have operations with the same name; see #1429's `create_user` for an example :)",
+  "source": "ai",
+  "warnings": [],
+  "predicted": [
+   "frontend/modify-openapi-operationids.js",
+   "frontend/openapi-ts.config.ts",
+   "frontend/package.json",
+   "scripts/generate-client.sh",
+   ".github/workflows/generate-client.yml",
+   "frontend/src/client/sdk.gen.ts",
+   "frontend/src/client/types.gen.ts"
+  ],
+  "files": [
+   {
+    "path": "frontend/modify-openapi-operationids.js",
+    "role": "edit",
+    "confidence": 0.95
+   },
+   {
+    "path": "frontend/openapi-ts.config.ts",
+    "role": "edit",
+    "confidence": 0.9
+   },
+   {
+    "path": "frontend/package.json",
+    "role": "edit",
+    "confidence": 0.6
+   },
+   {
+    "path": "scripts/generate-client.sh",
+    "role": "check",
+    "confidence": 0.4
+   },
+   {
+    "path": ".github/workflows/generate-client.yml",
+    "role": "check",
+    "confidence": 0.3
+   },
+   {
+    "path": "frontend/src/client/sdk.gen.ts",
+    "role": "check",
+    "confidence": 0.35
+   },
+   {
+    "path": "frontend/src/client/types.gen.ts",
+    "role": "check",
+    "confidence": 0.3
+   }
+  ],
+  "seconds": 4.9,
+  "recall": 0.5,
+  "precision": 0.33,
+  "recall_all": 1.0,
+  "precision_lenient": 0.33,
+  "pass": false,
+  "note": "recall 0.5, precision 0.33"
+ },
+ {
+  "id": "H5",
+  "kind": "hold-out replay (4 files)",
+  "truth": [
+   ".pre-commit-config.yaml",
+   ".vscode/extensions.json",
+   "backend/app/utils.py",
+   "package.json"
+  ],
+  "excluded": [
+   "backend/README.md",
+   "bun.lock"
+  ],
+  "description": "Add react-email for email templates\n\n## Description\nMigrated the MJML email templates to React Email under `packages/react-email/`, replaced the built HTML in backend/app/email-templates/, and made other related tweaks.",
+  "source": "ai",
+  "warnings": [],
+  "predicted": [
+   "backend/app/email-templates/src/new_account.mjml",
+   "backend/app/email-templates/src/reset_password.mjml",
+   "backend/app/email-templates/src/test_email.mjml",
+   "backend/app/utils.py",
+   "package.json",
+   "backend/app/core/config.py",
+   "backend/tests/utils/user.py",
+   "backend/scripts/prestart.sh",
+   "backend/Dockerfile",
+   ".gitignore",
+   ".github/workflows/test-backend.yml"
+  ],
+  "files": [
+   {
+    "path": "backend/app/email-templates/src/new_account.mjml",
+    "role": "edit",
+    "confidence": 0.8
+   },
+   {
+    "path": "backend/app/email-templates/src/reset_password.mjml",
+    "role": "edit",
+    "confidence": 0.8
+   },
+   {
+    "path": "backend/app/email-templates/src/test_email.mjml",
+    "role": "edit",
+    "confidence": 0.8
+   },
+   {
+    "path": "backend/app/utils.py",
+    "role": "edit",
+    "confidence": 0.6
+   },
+   {
+    "path": "package.json",
+    "role": "edit",
+    "confidence": 0.5
+   },
+   {
+    "path": "backend/app/core/config.py",
+    "role": "check",
+    "confidence": 0.3
+   },
+   {
+    "path": "backend/tests/utils/user.py",
+    "role": "check",
+    "confidence": 0.2
+   },
+   {
+    "path": "backend/scripts/prestart.sh",
+    "role": "check",
+    "confidence": 0.2
+   },
+   {
+    "path": "backend/Dockerfile",
+    "role": "check",
+    "confidence": 0.25
+   },
+   {
+    "path": ".gitignore",
+    "role": "check",
+    "confidence": 0.2
+   },
+   {
+    "path": ".github/workflows/test-backend.yml",
+    "role": "check",
+    "confidence": 0.2
+   }
+  ],
+  "seconds": 4.5,
+  "recall": 0.5,
+  "precision": 0.4,
+  "recall_all": 0.5,
+  "precision_lenient": 0.4,
+  "pass": false,
+  "note": "recall 0.5, precision 0.4"
+ },
+ {
+  "id": "H6",
+  "kind": "hold-out replay (3 files)",
+  "truth": [
+   "frontend/src/components/Common/Navbar.tsx",
+   "frontend/src/routes/_layout/admin.tsx",
+   "frontend/src/routes/_layout/items.tsx"
+  ],
+  "excluded": [],
+  "description": "Abstraction of specific AddModal component out of the Navbar\n\nThis PR aims to generalize the NavBar component allowing it to receive a Modal that handles the \"Add\" flow leaving the Modal control to the NavBar.",
+  "source": "ai",
+  "warnings": [],
+  "predicted": [
+   "frontend/src/components/Common/Navbar.tsx",
+   "frontend/src/components/Items/AddItem.tsx",
+   "frontend/src/components/Admin/AddUser.tsx",
+   "frontend/src/routes/_layout/items.tsx",
+   "frontend/src/routes/_layout/admin.tsx",
+   "frontend/src/components/Common/ActionsMenu.tsx"
+  ],
+  "files": [
+   {
+    "path": "frontend/src/components/Common/Navbar.tsx",
+    "role": "edit",
+    "confidence": 0.9
+   },
+   {
+    "path": "frontend/src/components/Items/AddItem.tsx",
+    "role": "edit",
+    "confidence": 0.6
+   },
+   {
+    "path": "frontend/src/components/Admin/AddUser.tsx",
+    "role": "edit",
+    "confidence": 0.55
+   },
+   {
+    "path": "frontend/src/routes/_layout/items.tsx",
+    "role": "edit",
+    "confidence": 0.5
+   },
+   {
+    "path": "frontend/src/routes/_layout/admin.tsx",
+    "role": "edit",
+    "confidence": 0.45
+   },
+   {
+    "path": "frontend/src/components/Common/ActionsMenu.tsx",
+    "role": "check",
+    "confidence": 0.15
+   }
+  ],
+  "seconds": 2.6,
+  "recall": 1.0,
+  "precision": 0.6,
+  "recall_all": 1.0,
+  "precision_lenient": 0.6,
+  "pass": true,
+  "note": "recall 1.0, precision 0.6"
+ },
+ {
+  "id": "H7",
+  "kind": "hold-out replay (3 files)",
+  "truth": [
+   "frontend/package-lock.json",
+   "frontend/package.json",
+   "frontend/src/routes/_layout/items.tsx"
+  ],
+  "excluded": [],
+  "description": "Use suspense for items page\n\nI've also added a very simple skeleton\nhttps://github.com/tiangolo/full-stack-fastapi-template/assets/667029/391d693d-9a00-467d-9cb6-e53d249b4b96",
+  "source": "ai",
+  "warnings": [],
+  "predicted": [
+   "frontend/src/routes/_layout/items.tsx",
+   "frontend/src/components/Items/AddItem.tsx",
+   "frontend/src/components/Items/EditItem.tsx",
+   "frontend/src/components/Common/ActionsMenu.tsx",
+   "frontend/src/routes/_layout.tsx",
+   "frontend/src/main.tsx",
+   "frontend/src/components/Common/DeleteAlert.tsx"
+  ],
+  "files": [
+   {
+    "path": "frontend/src/routes/_layout/items.tsx",
+    "role": "edit",
+    "confidence": 0.85
+   },
+   {
+    "path": "frontend/src/components/Items/AddItem.tsx",
+    "role": "check",
+    "confidence": 0.3
+   },
+   {
+    "path": "frontend/src/components/Items/EditItem.tsx",
+    "role": "check",
+    "confidence": 0.3
+   },
+   {
+    "path": "frontend/src/components/Common/ActionsMenu.tsx",
+    "role": "check",
+    "confidence": 0.2
+   },
+   {
+    "path": "frontend/src/routes/_layout.tsx",
+    "role": "check",
+    "confidence": 0.25
+   },
+   {
+    "path": "frontend/src/main.tsx",
+    "role": "check",
+    "confidence": 0.25
+   },
+   {
+    "path": "frontend/src/components/Common/DeleteAlert.tsx",
+    "role": "check",
+    "confidence": 0.15
+   }
+  ],
+  "seconds": 2.7,
+  "recall": 0.33,
+  "precision": 1.0,
+  "recall_all": 0.33,
+  "precision_lenient": 1.0,
+  "pass": false,
+  "note": "recall 0.33, precision 1.0"
+ },
+ {
+  "id": "H8",
+  "kind": "hold-out replay (7 files)",
+  "truth": [
+   ".env",
+   ".github/workflows/playwright.yml",
+   "backend/app/core/config.py",
+   "backend/app/utils.py",
+   "docker-compose.override.yml",
+   "docker-compose.yml",
+   "frontend/.env"
+  ],
+  "excluded": [
+   "backend/README.md",
+   "deployment.md",
+   "development.md",
+   "frontend/README.md"
+  ],
+  "description": "Simplify domains with `api.example.com` for API and `dashboard.example.com` for frontend, improve local development with `localhost`\n\nSimplify local development with the same ports as local reloading servers, this way it's easier to swap the Docker frontend for the local frontend and the Docker server for a local `fastapi dev` server or similar.\nHaving separated domains also opens the possibilities for deploying things even on different servers.",
+  "source": "ai",
+  "warnings": [],
+  "predicted": [
+   "docker-compose.yml",
+   "docker-compose.override.yml",
+   "docker-compose.traefik.yml",
+   ".env",
+   "frontend/.env",
+   "backend/app/core/config.py",
+   "frontend/playwright.config.ts",
+   "frontend/tests/config.ts",
+   "frontend/src/client/core/OpenAPI.ts",
+   "backend/README.md",
+   "README.md",
+   "development.md",
+   "deployment.md",
+   "frontend/nginx.conf",
+   ".github/workflows/deploy-production.yml"
+  ],
+  "files": [
+   {
+    "path": "docker-compose.yml",
+    "role": "edit",
+    "confidence": 0.9
+   },
+   {
+    "path": "docker-compose.override.yml",
+    "role": "edit",
+    "confidence": 0.7
+   },
+   {
+    "path": "docker-compose.traefik.yml",
+    "role": "edit",
+    "confidence": 0.6
+   },
+   {
+    "path": ".env",
+    "role": "edit",
+    "confidence": 0.8
+   },
+   {
+    "path": "frontend/.env",
+    "role": "edit",
+    "confidence": 0.5
+   },
+   {
+    "path": "backend/app/core/config.py",
+    "role": "edit",
+    "confidence": 0.6
+   },
+   {
+    "path": "frontend/playwright.config.ts",
+    "role": "check",
+    "confidence": 0.4
+   },
+   {
+    "path": "frontend/tests/config.ts",
+    "role": "check",
+    "confidence": 0.4
+   },
+   {
+    "path": "frontend/src/client/core/OpenAPI.ts",
+    "role": "check",
+    "confidence": 0.3
+   },
+   {
+    "path": "backend/README.md",
+    "role": "edit",
+    "confidence": 0.6
+   },
+   {
+    "path": "README.md",
+    "role": "check",
+    "confidence": 0.3
+   },
+   {
+    "path": "development.md",
+    "role": "edit",
+    "confidence": 0.5
+   },
+   {
+    "path": "deployment.md",
+    "role": "edit",
+    "confidence": 0.5
+   },
+   {
+    "path": "frontend/nginx.conf",
+    "role": "check",
+    "confidence": 0.3
+   },
+   {
+    "path": ".github/workflows/deploy-production.yml",
+    "role": "check",
+    "confidence": 0.3
+   }
+  ],
+  "seconds": 4.2,
+  "recall": 0.71,
+  "precision": 0.56,
+  "recall_all": 0.71,
+  "precision_lenient": 0.89,
+  "pass": true,
+  "note": "recall 0.71, precision 0.56"
+ }
+]

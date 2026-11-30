@@ -184,3 +184,16 @@ Checked: 49 tests pass; headless AppTest in mock mode: submitting the form rende
 
 **Kept / changed:** kept the AI's structure. Removed two claims the eval data cannot support (confidence vs. correctness is not recorded); the rule "commit/push only when asked" was cut to "the author reads every changed line".
 **Checked:** every number in the card matches `evals/README.md`; 81 tests pass.
+
+---
+
+## 2026-11-30 — Raising prediction precision `new feature`
+
+**Who:** bbbguji · **Tool / model:** Claude Code, Claude Opus 5.5 (suite runs: claude-haiku-5-5) · branch `feat/precision` · **Related:** DECISIONS.md 2026-11-30 (code check); issue #18
+
+1. "現在在最新的main下，仔細思考後，和我討論改善方法，嘗試把正確率拉高。我任何問題都先和我確認" → AI proposed five approaches; I chose four (edit/check tiers, code check, file cards, a larger model), a hold-out set with PR descriptions, and lenient scoring next to the strict one.
+2. Decisions asked one by one (run the cheap ones first, hold-out rule 2023 or later, adjust the code check once, keep only the best, UI later).
+3. "把這些限制寫進 evals/README.md。另外列出表格比較不同方法在不同資料上的數據" → comparison table and "Limits of this evaluation" in `evals/README.md`; card and CLAUDE.md updated, plus vv-chang's notes on #25 (`--provider claude`) and #26 (no key disables Analyze).
+
+**Kept / changed:** kept the code check. Dropped the file cards (PR3) and the tiers prompt after measuring them; the larger-model run was not done. Removed two hold-out commits from 2020 (old repo layout).
+**Checked:** 86 tests pass (81 old + 5 new) with `PYTHONUTF8=0` and `1`; dev set 2 runs per approach, hold-out 2 runs each; one real analysis of the demo repo.
