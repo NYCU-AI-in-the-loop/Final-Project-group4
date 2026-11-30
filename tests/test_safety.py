@@ -71,7 +71,7 @@ def test_readme_secret_is_hidden_from_the_llm(repo):  # noqa: F811
     run(repo, "commit", "-am", "oops, committed a key")
     seen = {}
 
-    def spy(description, files, readme=""):
+    def spy(description, files, readme="", **kw):
         seen["readme"] = readme
         client = fake_client({"off_topic": False, "files": [
             {"path": "api/auth.py", "reason": "x", "confidence": 0.9}]})

@@ -75,7 +75,7 @@ def test_analyze_flags_conflict_and_dependent(repo):
         {"path": "api/auth.py", "reason": "login logic", "confidence": 0.9},
         {"path": "api/ghost.py", "reason": "made up", "confidence": 0.5}]})
     report = analyze(repo, "Add password reset to login", me="alice",
-                     predictor=lambda d, f, readme="": predict(d, f, readme, client=client))
+                     predictor=lambda d, f, readme="", **kw: predict(d, f, readme, client=client))
     rows = {r.path: r for r in report.rows}
     assert rows["api/auth.py"].risk == "high"
     assert rows["api/auth.py"].branches == [("bob-auth", "bob")]
@@ -117,5 +117,5 @@ def test_nested_package_root(tmp_path):
 def test_file_without_recent_commits(repo):
     client = fake_client({"off_topic": False, "files": [{"path": "api/auth.py", "reason": "x", "confidence": 0.9}]})
     report = analyze(repo, "Add password reset to login", me="alice", days=0,
-                     predictor=lambda d, f, readme="": predict(d, f, readme, client=client))
+                     predictor=lambda d, f, readme="", **kw: predict(d, f, readme, client=client))
     assert report.rows[0].recent == []
