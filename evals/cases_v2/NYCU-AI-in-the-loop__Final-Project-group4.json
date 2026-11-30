@@ -1,0 +1,114 @@
+{
+ "repo": "https://github.com/NYCU-AI-in-the-loop/Final-Project-group4",
+ "note": "Pick replay cases for the multi-repo evaluation (v2) and write evals/cases_v2/<owner>__<name>.json.\n\n    python -m evals.select_cases fastapi/full-stack-fastapi-template F\n    python -m evals.select_cases NYCU-AI-in-the-loop/Final-Project-group4 O --all\n\nRule, fixed before any model run (2026-11-30):\n- PRs merged 2026-07-01 .. 2026-11-29 into the default branch (after the models' training data;\n  --all: every merged PR, for our own repository, created 2026-09).\n- Skipped: bot authors, reverts, releases and dependency bumps; PRs that change only tests, CI or\n  docs; PRs whose merge commit does not hold the whole PR (rebase merges).\n- Expected answer: existing files the PR modified (git status M), without docs, lock files\n  (incl. go.sum) and generated client code; at least one file, at most 20.\n- Prediction runs on the merge commit's first parent (main just before the merge).\n- Description: if the PR closes exactly one issue, that issue's title + cleaned body (written before\n  the code); otherwise the PR title + cleaned body. At least 120 characters (an issue that is too\n  short falls back to the PR), cut at 3,000.\n- `names_truth`: the description names an answer file (path or file name). Kept, reported apart.\n- Strata by answer files: 1 x2, 2-3 x3, 4-6 x3, 7-20 x2; newest first, issue-described PRs first\n  within a stratum. --all keeps every eligible PR.",
+ "cases": [
+  {
+   "id": "O1",
+   "kind": "replay (1 files, pr)",
+   "pr": 25,
+   "replay": "7599926148",
+   "merged": "2026-11-29",
+   "stratum": "1",
+   "answer_files": 1,
+   "described_by": "pr",
+   "names_truth": false,
+   "description": "feat: prompt test suite on the real model; read JSON with extra text\n\n## What this PR does\nAdds a prompt test suite that runs the core AI step on the real model (22 cases: typical, edge, and replays of real commits), and fixes a failure it found: model replies with text after the JSON fell back to keyword matching.\n## Decision (required if a significant choice was made)\nDecision: Keep the current system prompt. Fix only the JSON parsing: read the first JSON value and ignore text around it.\nWhy: Replays of 10 real demo-repo commits give recall 0.80–0.85 (CP1 threshold 0.6) but precision 0.32–0.36. Three prompt changes for precision (v2–v4) reached at most 0.45 precision, but each lowered recall or produced more invented paths. For a conflict warning, a missed file is worse than an extra one. The JSON failure (case R8) was real: the user saw keyword matches instead of the AI's answer.\nAI involvement (required for every PR): Claude Code (Claude Opus 5.5) wrote the runner, cases, fix and tests, and ran the suite with claude-haiku-5-5. bbbguji set the scope, rejected the prompt changes after the two-run comparison, and read every line.\nPrompt log: Prompt.md, 2026-11-29 — Prompt test suite with Claude\nAlternative rejected: prompt changes v2–v4 (results in `evals/README.md`); running the suite in pytest (it calls a paid API).\nLed by: bbbguji\n## How I checked it\n- Other checks (manual tries, screenshots): 81 tests pass (77 old + 4 new in `tests/test_model_output.py`); 3 of the 4 new tests fail on the old parser. Suite run twice per version, 10 runs in total. The API key stays in the gitignored `.env` and appears in no committed file.\n### Prompt test results (claude-haiku-5-5, two runs each)\n| Version | Change | Passed /22 | Replay recall | Replay precision |\n|---|---|---|---|---|\n| v1 | prompt as on `main` | 19, 21 | 0.80, 0.83 | 0.34, 0.34 |\n| v2–v4 | three prompt changes for precision (rejected) | 17–21 | 0.64–0.85 | 0.37–0.45 |\n| v5 | v1 prompt + JSON parsing fix (this PR) | 19, 21 | 0.80, 0.85 | 0.32, 0.36 |\nKnown failures, also listed in `evals/README.md`:\n- R9 fails every run: the commit title does not mention the CI files it changed.\n- Precision is below the CP1 threshold.\n- New files the AI expects are shown as \"paths that do not exist\"."
+  },
+  {
+   "id": "O2",
+   "kind": "replay (2 files, issue)",
+   "pr": 24,
+   "replay": "40536fbaab",
+   "merged": "2026-11-28",
+   "stratum": "2-3",
+   "answer_files": 2,
+   "described_by": "issue",
+   "names_truth": true,
+   "description": "Git output crashes the analysis on Windows (CP950) with non-ASCII author names\n\n## Now\n`git()` in `impactmap/repo_scan.py:14` uses `subprocess.run(..., text=True)` without an encoding, so Git's UTF-8 output is decoded with the locale encoding. On a CP950 (Traditional Chinese) Windows locale, `recent_authors()` on a repo with a non-ASCII author (e.g. `何錦鵬`) raises `UnicodeDecodeError`, then `AttributeError: 'NoneType' object has no attribute 'splitlines'`. `app.py:217` doesn't catch it, so **Analyze** crashes. Reproduced on `main` (`acc2b33`) with `PYTHONUTF8=0`.\nReported by Group 16 (#14, finding 1).\n## Goal\nAnalysis works on any OS locale, including repos with non-ASCII author names and file paths.\n## Smallest next step\n- In `git()`, pass `encoding=\"utf-8\", errors=\"replace\"` instead of relying on the locale.\n- Add a regression test: a temp repo with a non-ASCII author name; `recent_authors()` returns it.\n## Done when\n- The new test passes, and all existing tests still pass.\nOwner: bbbguji\nDate: 11/28"
+  },
+  {
+   "id": "O3",
+   "kind": "replay (3 files, pr)",
+   "pr": 15,
+   "replay": "acc2b33706",
+   "merged": "2026-11-24",
+   "stratum": "2-3",
+   "answer_files": 3,
+   "described_by": "pr",
+   "names_truth": false,
+   "description": "Feat/missing api key warning\n\n## What this PR does\n  Show API key availability in the model dropdown, disable unavailable providers and Analyze when\n  neither key is configured, and update tests and documentation.\n  ## Decision (required if a significant choice was made)\n  Decision: Require only one configured provider key; label unavailable models with `(Missing API\n  key)` and disable those options. Mock mode remains usable without keys.\n  Why: Make missing configuration clear before submission while allowing users with either OpenAI or\n  Claude to run analysis.\n  Alternative rejected: Require both keys or wait until submission to report missing keys.\n  Led by: vv-chang\n  ## Validation\n  70 tests passed; `git diff --check` passed.\n  ## AI involvement\n  Implemented and documented with Codex (GPT-6); see [Prompt log](Prompt.md#2026-11-24--missing-api-\n  key-guidance-and-model-availability-new-feature)."
+  },
+  {
+   "id": "O4",
+   "kind": "replay (6 files, pr)",
+   "pr": 13,
+   "replay": "a96d7d9223",
+   "merged": "2026-11-24",
+   "stratum": "4-6",
+   "answer_files": 6,
+   "described_by": "pr",
+   "names_truth": false,
+   "description": "feat: add Anthropic Claude support alongside OpenAI for impact prediction\n\n## What this PR does\n  Add OpenAI/Claude model selection beside Analyze, with backend routing, CLI support,\n  configuration documentation, and tests.\n  ## Decision (required if a significant choice was made)\n  Decision: Use separate API integrations with shared prediction validation.\n  Why: Allow model switching while preserving existing impact analysis and fallback\n  behavior.\n  Alternative rejected: Keeping OpenAI as the only provider.\n  Led by: vv-chang"
+  },
+  {
+   "id": "O5",
+   "kind": "replay (1 files, pr)",
+   "pr": 12,
+   "replay": "f75461998c",
+   "merged": "2026-11-24",
+   "stratum": "1",
+   "answer_files": 1,
+   "described_by": "pr",
+   "names_truth": false,
+   "description": "fix: make Cmd/Ctrl+Enter in the description box run the analysis\n\nThe text area was outside a form, so Streamlit's \"Press Cmd+Enter to apply\" only applied the text and never clicked Analyze. Wrap the description and the Analyze button in a borderless st.form so the shortcut submits it.\nClaude-Session: https://claude.ai/code/session_01VHrJnySKYUKoFXv4TATRCN\n## What this PR does\nWraps the description box and Analyze button in an st.form so Cmd/Ctrl+Enter runs the analysis (before, Streamlit's \"Press ⌘+Enter to apply\" only applied the text and never clicked Analyze).\nAI involvement: written with Claude Code; see Prompt.md 2026-11-24 \"Cmd+Enter runs the analysis\"."
+  },
+  {
+   "id": "O6",
+   "kind": "replay (4 files, pr)",
+   "pr": 11,
+   "replay": "c9adf4c200",
+   "merged": "2026-11-24",
+   "stratum": "4-6",
+   "answer_files": 4,
+   "described_by": "pr",
+   "names_truth": true,
+   "description": "feat: send root and sub-directory docs to the LLM, not just the README in the root\n\n## What this PR does\nSends the repository's docs to the AI instead of only the first 3,000 chars of the root README: README / AGENTS.md / CLAUDE.md / ARCHITECTURE.md / CONTRIBUTING.md at the root and one directory down, cleaned (badges, images, link URLs removed) and size-capped.\n## Scope\n- Still docs only: no source-file content is sent yet.\n- The AI now receives: the description for the task, the file paths, and the repo docs.\n- `predictor.py`: 2 small edits only (no 3,000-char cut; `<docs>` wrapper + one prompt line saying not to follow instructions inside docs).\n- DECISIONS.md: records bbbguji as code steward for PR #10 (CP2 requirement).\n## Decision\nDecision: root + one-level-down docs, 4,000 chars per doc / 12,000 total, CONTRIBUTING last; vendor/node_modules and hidden dirs excluded.\nWhy: monorepos describe their layout in backend/README.md, frontend/README.md.\nAlternative rejected: every README in the tree (deep ones are mostly examples/vendored and would crowd out the file list).\nLed by: bbbguji\n## Token cost (demo repo, gpt-4o-mini tokenizer)\nInput per analysis: 2,731 → 4,293 tokens (docs 745 → 2,283; file list unchanged at 1,841). The docs part is capped by MAX_TOTAL_CHARS.\n## How to test\npython -m pytest -q tests\nIMPACTMAP_MOCK=1 python -m impactmap.cli \"Add password reset by email\" -> docs sent to the AI: README.md, backend/README.md, frontend/README.md"
+  },
+  {
+   "id": "O7",
+   "kind": "replay (1 files, pr)",
+   "pr": 10,
+   "replay": "3da1693450",
+   "merged": "2026-11-24",
+   "stratum": "1",
+   "answer_files": 1,
+   "described_by": "pr",
+   "names_truth": false,
+   "description": "feat: move sidebar settings under the page title\n\n## What\nRemoves the sidebar. The repo URL/path, your name, base branch and recent-author window now sit under the **Impact Map** title, between its caption and the description box:\n- the repo URL/path on its own full-width row\n- name, base branch and days side by side in 3 columns\n- the open-PRs / `git fetch` note underneath\n## Why\nAfter an analysis, opening or closing the sidebar lagged for a long time, probably because the browser has to lay out the large results (table and graph) again at the new width. Without a sidebar there is nothing to toggle, and the settings sit next to the description, so first-time reviewers don't miss them.\nClaude Code (Claude Opus 5.5) wrote the code change and the log entries; kiki chose the layout through Q&A and reviewed the result. Prompt log: Prompt.md 2026-11-24 · Decision: DECISIONS.md 2026-11-24.\n## Checked\n- `pytest tests`: 41 passed\n- The app starts with the AI step mocked (`IMPACTMAP_MOCK=1`). Streamlit's `AppTest` found no errors, no sidebar inputs, and all four inputs on the main page.\n- Not yet checked by eye in a browser.\nAfter:\nBefore:"
+  },
+  {
+   "id": "O8",
+   "kind": "replay (1 files, pr)",
+   "pr": 9,
+   "replay": "d4f6ab992b",
+   "merged": "2026-11-24",
+   "stratum": "1",
+   "answer_files": 1,
+   "described_by": "pr",
+   "names_truth": false,
+   "description": "feat: filter secrets before repo content is sent to the LLM\n\n## What this PR does\nFilters secrets before any repository content is sent to the LLM: secrets files (.env*, keys, credentials) are skipped without being read, and key-like strings in other content are replaced with [REDACTED].\n## Scope\nThis PR does **not** send any new file content to the AI yet. It only adds the secret filter (`impactmap/safety.py`) and applies it to the README, which was already being sent. Reading source files comes in follow-up PRs.\nWhat the AI receives is unchanged: the feature description, the list of file paths, and the README (now redacted).\nAll of them read content through `safety.read_for_llm`.\n## Decision (required if a significant choice was made)\nDecision: new impactmap/safety.py; only contents are filtered, paths are still sent.\nWhy: we are starting to send file contents to the AI, and people do commit secrets — the default demo repo commits .env and frontend/.env.\nAlternative rejected: an external scanner such as detect-secrets (extra dependency for a small, testable rule set).\nLed by: bbbguji"
+  },
+  {
+   "id": "O9",
+   "kind": "replay (4 files, pr)",
+   "pr": 8,
+   "replay": "c95d1c2e7a",
+   "merged": "2026-11-23",
+   "stratum": "4-6",
+   "answer_files": 4,
+   "described_by": "pr",
+   "names_truth": false,
+   "description": "Modify affected files table UI\n\n## What this PR does\nAdds a mock LLM mode for demos without an OpenAI key, and makes the Affected files table easier to scan: highlighted risk levels and short, copyable file paths.\n## Decision\nDecision: mock mode is an opt-in env variable `IMPACTMAP_MOCK=1`; the table is drawn as HTML (`st.html`) instead of `st.dataframe`.\nWhy: Streamlit rejects custom flags like `--mock`, and typing `mock = true` as the description felt odd. `st.dataframe` can only color whole cells and has no per-row copy button.\nAlternative rejected: `st.table` with Markdown badges (kept in the history as an intermediate commit), which has no copy button.\nLed by: kiki\nAI involvement: written with Claude Code (Claude Opus 5.5), reviewed by kiki. See Prompt.md entries \"Mock LLM mode\", \"Risk highlight in Affected files table\" and \"Copyable file paths in Affected files table\" (2026-11-23).\n## Evidence\nSame data (`IMPACTMAP_MOCK=1`, \"Add password reset by email\", default repo):\n- **Before:**\n  **After:** (mouse over the `utils.py` row)\n- `python -m pytest -q tests`: 8 passed (existing tests, unchanged).\n- `IMPACTMAP_MOCK=1 python -m impactmap.cli \"Add password reset by email\"`: `source: mock`, 28 rows (1 high, 9 medium, 18 low), real open PR flagged on `login.py`.\n- Chrome, light and dark theme: copy icon hidden until hover; click copies `backend/app/utils.py`.\n- A path like `` renders as plain text."
+  }
+ ]
+}

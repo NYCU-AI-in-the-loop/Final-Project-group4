@@ -1,0 +1,802 @@
+[
+ {
+  "id": "F1",
+  "kind": "replay (1 files, issue)",
+  "described_by": "issue",
+  "names_truth": false,
+  "used_before": null,
+  "pr": 443,
+  "truth": [
+   "src/backend/app/worker-start.sh"
+  ],
+  "excluded": [],
+  "description": "Celery worker not starting\n\nThe docker container for the celery worker is not starting.\nThis is the log:\n```\nINFO:__main__:Initializing service\nINFO:__main__:Starting call to '__main__.init', this is the 1st time calling it.\nINFO:__main__:Service finished initializing\nYou are using `-A` as an option of the worker sub-command:\ncelery worker -A celeryapp <...>\nThe support for this usage was removed in Celery 5.0. Instead you should use `-A` as a global option:\ncelery -A celeryapp worker <...>\nUsage: celery worker [OPTIONS]\nTry 'celery worker --help' for help.\nError: No such option: -A\n```",
+  "source": "ai",
+  "warnings": [],
+  "predicted": [
+   "src/backend/app/worker-start.sh",
+   "src/backend/celeryworker.dockerfile",
+   "src/docker-compose.yml",
+   "src/docker-compose.override.yml",
+   "src/backend/app/app/core/celery_app.py",
+   "src/backend/app/app/worker.py",
+   "src/backend/app/app/celeryworker_pre_start.py"
+  ],
+  "files": [
+   {
+    "path": "src/backend/app/worker-start.sh",
+    "role": "edit",
+    "confidence": 0.85
+   },
+   {
+    "path": "src/backend/celeryworker.dockerfile",
+    "role": "edit",
+    "confidence": 0.5
+   },
+   {
+    "path": "src/docker-compose.yml",
+    "role": "edit",
+    "confidence": 0.4
+   },
+   {
+    "path": "src/docker-compose.override.yml",
+    "role": "edit",
+    "confidence": 0.3
+   },
+   {
+    "path": "src/backend/app/app/core/celery_app.py",
+    "role": "edit",
+    "confidence": 0.3
+   },
+   {
+    "path": "src/backend/app/app/worker.py",
+    "role": "edit",
+    "confidence": 0.2
+   },
+   {
+    "path": "src/backend/app/app/celeryworker_pre_start.py",
+    "role": "edit",
+    "confidence": 0.1
+   }
+  ],
+  "seconds": 3.4,
+  "usage": [
+   {
+    "input": 7150,
+    "output": 686
+   }
+  ],
+  "recall": 1.0,
+  "precision": 0.14,
+  "recall_all": 1.0,
+  "precision_lenient": 0.14,
+  "pass": true,
+  "note": "recall 1.0, precision 0.14"
+ },
+ {
+  "id": "F2",
+  "kind": "replay (1 files, pr)",
+  "described_by": "pr",
+  "names_truth": false,
+  "used_before": null,
+  "pr": 1440,
+  "truth": [
+   "backend/app/api/routes/login.py"
+  ],
+  "excluded": [],
+  "description": "♻️ Simplify reset password logic by removing duplicate code\n\n### Description\nThis pull request refactors the `reset_password` API endpoint to delegate password hashing and database update logic to the existing `crud.update_user` method.\nThe original implementation in `reset_password` contained redundant code that is already handled in `crud.py`, resulting in unnecessary duplication.\nThis refactor aims to keep the password update process and database queries in one place (`crud.py`), making it easier to manage and update if needed.",
+  "source": "ai",
+  "warnings": [],
+  "predicted": [
+   "backend/app/api/routes/login.py",
+   "backend/app/crud.py",
+   "backend/tests/api/routes/test_login.py",
+   "backend/app/core/security.py"
+  ],
+  "files": [
+   {
+    "path": "backend/app/api/routes/login.py",
+    "role": "edit",
+    "confidence": 0.9
+   },
+   {
+    "path": "backend/app/crud.py",
+    "role": "edit",
+    "confidence": 0.7
+   },
+   {
+    "path": "backend/tests/api/routes/test_login.py",
+    "role": "edit",
+    "confidence": 0.4
+   },
+   {
+    "path": "backend/app/core/security.py",
+    "role": "edit",
+    "confidence": 0.2
+   }
+  ],
+  "seconds": 1.5,
+  "usage": [
+   {
+    "input": 7786,
+    "output": 291
+   }
+  ],
+  "recall": 1.0,
+  "precision": 0.25,
+  "recall_all": 1.0,
+  "precision_lenient": 0.25,
+  "pass": true,
+  "note": "recall 1.0, precision 0.25"
+ },
+ {
+  "id": "F3",
+  "kind": "replay (2 files, pr)",
+  "described_by": "pr",
+  "names_truth": true,
+  "used_before": "hold-out",
+  "pr": 1543,
+  "truth": [
+   "backend/app/api/routes/items.py",
+   "backend/tests/api/routes/test_items.py"
+  ],
+  "excluded": [],
+  "description": "🐛Update `items.py` to return status code `403` in case of insufficient permissions\n\nChange error 400 to error 403 when not enough permissions when requesting items. I think it is better a 403 than a 400 (bad request).",
+  "source": "ai",
+  "warnings": [],
+  "predicted": [
+   "backend/app/api/routes/items.py",
+   "backend/tests/api/routes/test_items.py",
+   "backend/app/api/deps.py",
+   "frontend/src/routes/_layout/items.tsx"
+  ],
+  "files": [
+   {
+    "path": "backend/app/api/routes/items.py",
+    "role": "edit",
+    "confidence": 0.95
+   },
+   {
+    "path": "backend/tests/api/routes/test_items.py",
+    "role": "edit",
+    "confidence": 0.6
+   },
+   {
+    "path": "backend/app/api/deps.py",
+    "role": "edit",
+    "confidence": 0.2
+   },
+   {
+    "path": "frontend/src/routes/_layout/items.tsx",
+    "role": "edit",
+    "confidence": 0.15
+   }
+  ],
+  "seconds": 1.6,
+  "usage": [
+   {
+    "input": 7698,
+    "output": 282
+   }
+  ],
+  "recall": 1.0,
+  "precision": 0.5,
+  "recall_all": 1.0,
+  "precision_lenient": 0.5,
+  "pass": true,
+  "note": "recall 1.0, precision 0.5"
+ },
+ {
+  "id": "F4",
+  "kind": "replay (2 files, pr)",
+  "described_by": "pr",
+  "names_truth": false,
+  "used_before": "hold-out",
+  "pr": 1396,
+  "truth": [
+   "backend/app/api/routes/users.py",
+   "backend/tests/api/routes/test_users.py"
+  ],
+  "excluded": [],
+  "description": "🐛 Handle non-existing user IDs in `read_user_by_id`\n\nFix an issue where `read_user_by_id` would fail to return if the requested user ID did not exist.\n* Return `404 - Not Found` when ID does not exist.\n* Request without sufficient permission will always result in `403 - Unauthorized`.\n* Add tests to test requesting non-existing user IDs as superuser and normal user.",
+  "source": "ai",
+  "warnings": [],
+  "predicted": [
+   "backend/app/api/routes/users.py",
+   "backend/tests/api/routes/test_users.py",
+   "backend/app/crud.py",
+   "backend/app/api/deps.py",
+   "frontend/src/client/sdk.gen.ts"
+  ],
+  "files": [
+   {
+    "path": "backend/app/api/routes/users.py",
+    "role": "edit",
+    "confidence": 0.95
+   },
+   {
+    "path": "backend/tests/api/routes/test_users.py",
+    "role": "edit",
+    "confidence": 0.85
+   },
+   {
+    "path": "backend/app/crud.py",
+    "role": "edit",
+    "confidence": 0.2
+   },
+   {
+    "path": "backend/app/api/deps.py",
+    "role": "edit",
+    "confidence": 0.15
+   },
+   {
+    "path": "frontend/src/client/sdk.gen.ts",
+    "role": "edit",
+    "confidence": 0.1
+   }
+  ],
+  "seconds": 1.9,
+  "usage": [
+   {
+    "input": 7762,
+    "output": 354
+   }
+  ],
+  "recall": 1.0,
+  "precision": 0.4,
+  "recall_all": 1.0,
+  "precision_lenient": 0.4,
+  "pass": true,
+  "note": "recall 1.0, precision 0.4"
+ },
+ {
+  "id": "F5",
+  "kind": "replay (2 files, pr)",
+  "described_by": "pr",
+  "names_truth": false,
+  "used_before": "hold-out",
+  "pr": 1434,
+  "truth": [
+   "frontend/openapi-ts.config.ts",
+   "scripts/generate-client.sh"
+  ],
+  "excluded": [
+   "frontend/src/client/sdk.gen.ts",
+   "frontend/src/client/types.gen.ts"
+  ],
+  "description": "♻️ Remove modify id script in favor of openapi-ts config\n\nThis PR removes the modify-id script; this is now handled by a custom config for `openapi-ts`.\nThe behaviour is slightly different, as we are now only renaming the methods and not the types, which is better in cases where we have operations with the same name; see #1429's `create_user` for an example :)",
+  "source": "ai",
+  "warnings": [],
+  "predicted": [
+   "frontend/modify-openapi-operationids.js",
+   "frontend/openapi-ts.config.ts",
+   "frontend/package.json",
+   "scripts/generate-client.sh",
+   ".github/workflows/generate-client.yml",
+   "frontend/src/client/sdk.gen.ts",
+   "frontend/src/client/types.gen.ts",
+   "frontend/src/client/schemas.gen.ts"
+  ],
+  "files": [
+   {
+    "path": "frontend/modify-openapi-operationids.js",
+    "role": "edit",
+    "confidence": 0.95
+   },
+   {
+    "path": "frontend/openapi-ts.config.ts",
+    "role": "edit",
+    "confidence": 0.9
+   },
+   {
+    "path": "frontend/package.json",
+    "role": "edit",
+    "confidence": 0.7
+   },
+   {
+    "path": "scripts/generate-client.sh",
+    "role": "edit",
+    "confidence": 0.5
+   },
+   {
+    "path": ".github/workflows/generate-client.yml",
+    "role": "edit",
+    "confidence": 0.35
+   },
+   {
+    "path": "frontend/src/client/sdk.gen.ts",
+    "role": "edit",
+    "confidence": 0.5
+   },
+   {
+    "path": "frontend/src/client/types.gen.ts",
+    "role": "edit",
+    "confidence": 0.35
+   },
+   {
+    "path": "frontend/src/client/schemas.gen.ts",
+    "role": "edit",
+    "confidence": 0.2
+   }
+  ],
+  "seconds": 2.2,
+  "usage": [
+   {
+    "input": 5736,
+    "output": 479
+   }
+  ],
+  "recall": 1.0,
+  "precision": 0.25,
+  "recall_all": 1.0,
+  "precision_lenient": 0.5,
+  "pass": true,
+  "note": "recall 1.0, precision 0.25"
+ },
+ {
+  "id": "F6",
+  "kind": "replay (4 files, pr)",
+  "described_by": "pr",
+  "names_truth": false,
+  "used_before": null,
+  "pr": 1152,
+  "truth": [
+   "backend/app/api/routes/users.py",
+   "backend/app/tests/api/routes/test_items.py",
+   "backend/app/tests/api/routes/test_users.py",
+   "backend/pyproject.toml"
+  ],
+  "excluded": [],
+  "description": "🚨 Enable `ARG001` to prevent unused arguments\n\nI noticed in some places we have unused arguments (especially `db` in tests). I've\nadded the `ARG001` rule to prevent that 😊",
+  "source": "ai",
+  "warnings": [],
+  "predicted": [
+   "backend/pyproject.toml",
+   "backend/app/tests/conftest.py",
+   "backend/app/tests/api/routes/test_items.py",
+   "backend/app/tests/api/routes/test_users.py",
+   "backend/app/tests/api/routes/test_login.py",
+   "backend/app/tests/crud/test_user.py",
+   "backend/app/tests/scripts/test_backend_pre_start.py",
+   "backend/app/tests/scripts/test_test_pre_start.py",
+   "backend/scripts/lint.sh"
+  ],
+  "files": [
+   {
+    "path": "backend/pyproject.toml",
+    "role": "edit",
+    "confidence": 0.85
+   },
+   {
+    "path": "backend/app/tests/conftest.py",
+    "role": "edit",
+    "confidence": 0.6
+   },
+   {
+    "path": "backend/app/tests/api/routes/test_items.py",
+    "role": "edit",
+    "confidence": 0.5
+   },
+   {
+    "path": "backend/app/tests/api/routes/test_users.py",
+    "role": "edit",
+    "confidence": 0.5
+   },
+   {
+    "path": "backend/app/tests/api/routes/test_login.py",
+    "role": "edit",
+    "confidence": 0.45
+   },
+   {
+    "path": "backend/app/tests/crud/test_user.py",
+    "role": "edit",
+    "confidence": 0.4
+   },
+   {
+    "path": "backend/app/tests/scripts/test_backend_pre_start.py",
+    "role": "edit",
+    "confidence": 0.25
+   },
+   {
+    "path": "backend/app/tests/scripts/test_test_pre_start.py",
+    "role": "edit",
+    "confidence": 0.25
+   },
+   {
+    "path": "backend/scripts/lint.sh",
+    "role": "edit",
+    "confidence": 0.2
+   }
+  ],
+  "seconds": 2.6,
+  "usage": [
+   {
+    "input": 6448,
+    "output": 570
+   }
+  ],
+  "recall": 0.75,
+  "precision": 0.33,
+  "recall_all": 0.75,
+  "precision_lenient": 0.33,
+  "pass": true,
+  "note": "recall 0.75, precision 0.33"
+ },
+ {
+  "id": "F7",
+  "kind": "replay (4 files, pr)",
+  "described_by": "pr",
+  "names_truth": false,
+  "used_before": null,
+  "pr": 333,
+  "truth": [
+   ".env",
+   "backend/app/alembic/env.py",
+   "backend/app/core/config.py",
+   "docker-compose.yml"
+  ],
+  "excluded": [
+   "deployment.md"
+  ],
+  "description": "✨ Add support for setting `POSTGRES_PORT`\n\nIn some unusual setups (cloud managed databases, yay!) the default port is not used for the postgres database.\nThis fixes a bug in the alembic template, to properly include the content of POSTGRES_PORT in the PostgresDSN",
+  "source": "ai",
+  "warnings": [
+   "Ignored 1 path(s) the AI suggested that do not exist: backend/app/alembic.ini"
+  ],
+  "predicted": [
+   "backend/app/core/config.py",
+   "backend/app/core/db.py",
+   ".env",
+   "docker-compose.yml",
+   "backend/app/alembic/env.py",
+   "backend/app/tests/conftest.py",
+   "copier.yml",
+   ".copier/update_dotenv.py",
+   ".copier/.copier-answers.yml.jinja",
+   "backend/app/core/celery_app.py",
+   "docker-compose.override.yml"
+  ],
+  "files": [
+   {
+    "path": "backend/app/core/config.py",
+    "role": "edit",
+    "confidence": 0.85
+   },
+   {
+    "path": "backend/app/core/db.py",
+    "role": "edit",
+    "confidence": 0.4
+   },
+   {
+    "path": ".env",
+    "role": "edit",
+    "confidence": 0.55
+   },
+   {
+    "path": "docker-compose.yml",
+    "role": "edit",
+    "confidence": 0.4
+   },
+   {
+    "path": "backend/app/alembic/env.py",
+    "role": "edit",
+    "confidence": 0.5
+   },
+   {
+    "path": "backend/app/tests/conftest.py",
+    "role": "edit",
+    "confidence": 0.15
+   },
+   {
+    "path": "copier.yml",
+    "role": "edit",
+    "confidence": 0.35
+   },
+   {
+    "path": ".copier/update_dotenv.py",
+    "role": "edit",
+    "confidence": 0.3
+   },
+   {
+    "path": ".copier/.copier-answers.yml.jinja",
+    "role": "edit",
+    "confidence": 0.15
+   },
+   {
+    "path": "backend/app/core/celery_app.py",
+    "role": "edit",
+    "confidence": 0.1
+   },
+   {
+    "path": "docker-compose.override.yml",
+    "role": "edit",
+    "confidence": 0.15
+   }
+  ],
+  "seconds": 3.1,
+  "usage": [
+   {
+    "input": 7345,
+    "output": 723
+   }
+  ],
+  "recall": 1.0,
+  "precision": 0.36,
+  "recall_all": 1.0,
+  "precision_lenient": 0.36,
+  "pass": true,
+  "note": "recall 1.0, precision 0.36"
+ },
+ {
+  "id": "F8",
+  "kind": "replay (15 files, pr)",
+  "described_by": "pr",
+  "names_truth": true,
+  "used_before": null,
+  "pr": 2260,
+  "truth": [
+   ".github/dependabot.yml",
+   ".github/workflows/add-to-project.yml",
+   ".github/workflows/deploy-production.yml",
+   ".github/workflows/deploy-staging.yml",
+   ".github/workflows/detect-conflicts.yml",
+   ".github/workflows/issue-manager.yml",
+   ".github/workflows/labeler.yml",
+   ".github/workflows/latest-changes.yml",
+   ".github/workflows/playwright.yml",
+   ".github/workflows/pre-commit.yml",
+   ".github/workflows/smokeshow.yml",
+   ".github/workflows/test-backend.yml",
+   ".github/workflows/test-docker-compose.yml",
+   ".pre-commit-config.yaml",
+   "pyproject.toml"
+  ],
+  "excluded": [
+   "deployment.md",
+   "uv.lock"
+  ],
+  "description": "🔒️ Add zizmor and fix audit findings\n\nChanges applied:\n* Setup daily interval and 7 days cooldown period for Dependabot\n* Added `pre-commit` package ecosystem to Dependabot config\n* Ignored `dangerous-triggers` rule for `pull_request_target` and `workflow_run` (checked that they are used in a safe way)\n* Specified minimal permissions on workflow level, moved permissions to the job level\n* Ignored `secrets-outside-env` rule as using the environments would require approval for each run (and without required approvals it wouldn't make sense)\n* **Specified `environment` for `deploy-staging.yml` and `deploy-production.yml` workflows to protect secrets, updated deployment docs**\n* Added `persist-credentials: false` for `actions/checkout` when persisting is not needed by other steps\n* Specified version of uv to install for `astral-sh/setup-uv` (Note that Dependabot will not upgrade it, but Renovate can do it)\n* Specified run condition in latest-changes to make it clear that it only runs for merged PRs\n* Replaced `uvx prek` command with `uv run prek` - `uvx` uses latest version (unpinned), it's better to use locked version\n* Added zizmor pre-commit hook\n* Added zizmor workflow to check on push to `master` (`pre-commit` hook will only work if workflow files updated by PR)\n* Added timeouts for jobs (except `deploy-**` jobs as they are not being run or our repo and should probably be adjusted in real project repos) -  multiplied average time by 2-3, and set 5 minutes for short (less than 1 minute) tasks\n---\nAdded smokeshow and zizmor dependencies to root level project as I think they should be there.\nI think we should also move `prek` there and maybe other dev dependencies",
+  "source": "ai",
+  "warnings": [],
+  "predicted": [
+   ".github/dependabot.yml",
+   ".github/workflows/deploy-staging.yml",
+   ".github/workflows/deploy-production.yml",
+   ".github/workflows/test-backend.yml",
+   ".github/workflows/test-docker-compose.yml",
+   ".github/workflows/playwright.yml",
+   ".github/workflows/pre-commit.yml",
+   ".github/workflows/latest-changes.yml",
+   ".github/workflows/smokeshow.yml",
+   ".github/workflows/detect-conflicts.yml",
+   ".github/workflows/labeler.yml",
+   ".github/workflows/issue-manager.yml",
+   ".github/workflows/add-to-project.yml",
+   ".pre-commit-config.yaml",
+   "pyproject.toml"
+  ],
+  "files": [
+   {
+    "path": ".github/dependabot.yml",
+    "role": "edit",
+    "confidence": 0.9
+   },
+   {
+    "path": ".github/workflows/deploy-staging.yml",
+    "role": "edit",
+    "confidence": 0.9
+   },
+   {
+    "path": ".github/workflows/deploy-production.yml",
+    "role": "edit",
+    "confidence": 0.9
+   },
+   {
+    "path": ".github/workflows/test-backend.yml",
+    "role": "edit",
+    "confidence": 0.8
+   },
+   {
+    "path": ".github/workflows/test-docker-compose.yml",
+    "role": "edit",
+    "confidence": 0.75
+   },
+   {
+    "path": ".github/workflows/playwright.yml",
+    "role": "edit",
+    "confidence": 0.75
+   },
+   {
+    "path": ".github/workflows/pre-commit.yml",
+    "role": "edit",
+    "confidence": 0.8
+   },
+   {
+    "path": ".github/workflows/latest-changes.yml",
+    "role": "edit",
+    "confidence": 0.8
+   },
+   {
+    "path": ".github/workflows/smokeshow.yml",
+    "role": "edit",
+    "confidence": 0.6
+   },
+   {
+    "path": ".github/workflows/detect-conflicts.yml",
+    "role": "edit",
+    "confidence": 0.5
+   },
+   {
+    "path": ".github/workflows/labeler.yml",
+    "role": "edit",
+    "confidence": 0.45
+   },
+   {
+    "path": ".github/workflows/issue-manager.yml",
+    "role": "edit",
+    "confidence": 0.4
+   },
+   {
+    "path": ".github/workflows/add-to-project.yml",
+    "role": "edit",
+    "confidence": 0.4
+   },
+   {
+    "path": ".pre-commit-config.yaml",
+    "role": "edit",
+    "confidence": 0.9
+   },
+   {
+    "path": "pyproject.toml",
+    "role": "edit",
+    "confidence": 0.8
+   }
+  ],
+  "seconds": 3.6,
+  "usage": [
+   {
+    "input": 8280,
+    "output": 931
+   }
+  ],
+  "recall": 1.0,
+  "precision": 1.0,
+  "recall_all": 1.0,
+  "precision_lenient": 1.0,
+  "pass": true,
+  "note": "recall 1.0, precision 1.0"
+ },
+ {
+  "id": "F9",
+  "kind": "replay (7 files, pr)",
+  "described_by": "pr",
+  "names_truth": false,
+  "used_before": "hold-out",
+  "pr": 1344,
+  "truth": [
+   ".env",
+   ".github/workflows/playwright.yml",
+   "backend/app/core/config.py",
+   "backend/app/utils.py",
+   "docker-compose.override.yml",
+   "docker-compose.yml",
+   "frontend/.env"
+  ],
+  "excluded": [
+   "backend/README.md",
+   "deployment.md",
+   "development.md",
+   "frontend/README.md"
+  ],
+  "description": "♻️ Simplify domains with `api.example.com` for API and `dashboard.example.com` for frontend, improve local development with `localhost`\n\nSimplify local development with the same ports as local reloading servers, this way it's easier to swap the Docker frontend for the local frontend and the Docker server for a local `fastapi dev` server or similar.\nHaving separated domains also opens the possibilities for deploying things even on different servers.",
+  "source": "ai",
+  "warnings": [],
+  "predicted": [
+   "docker-compose.yml",
+   ".env",
+   "docker-compose.override.yml",
+   "docker-compose.traefik.yml",
+   "frontend/.env",
+   "frontend/vite.config.ts",
+   "frontend/nginx.conf",
+   "backend/app/core/config.py",
+   "scripts/generate-client.sh",
+   "development.md",
+   "deployment.md",
+   "backend/README.md",
+   "README.md",
+   ".github/workflows/deploy-production.yml",
+   ".github/workflows/deploy-staging.yml"
+  ],
+  "files": [
+   {
+    "path": "docker-compose.yml",
+    "role": "edit",
+    "confidence": 0.9
+   },
+   {
+    "path": ".env",
+    "role": "edit",
+    "confidence": 0.85
+   },
+   {
+    "path": "docker-compose.override.yml",
+    "role": "edit",
+    "confidence": 0.7
+   },
+   {
+    "path": "docker-compose.traefik.yml",
+    "role": "edit",
+    "confidence": 0.6
+   },
+   {
+    "path": "frontend/.env",
+    "role": "edit",
+    "confidence": 0.6
+   },
+   {
+    "path": "frontend/vite.config.ts",
+    "role": "edit",
+    "confidence": 0.45
+   },
+   {
+    "path": "frontend/nginx.conf",
+    "role": "edit",
+    "confidence": 0.35
+   },
+   {
+    "path": "backend/app/core/config.py",
+    "role": "edit",
+    "confidence": 0.45
+   },
+   {
+    "path": "scripts/generate-client.sh",
+    "role": "edit",
+    "confidence": 0.25
+   },
+   {
+    "path": "development.md",
+    "role": "edit",
+    "confidence": 0.4
+   },
+   {
+    "path": "deployment.md",
+    "role": "edit",
+    "confidence": 0.4
+   },
+   {
+    "path": "backend/README.md",
+    "role": "edit",
+    "confidence": 0.4
+   },
+   {
+    "path": "README.md",
+    "role": "edit",
+    "confidence": 0.25
+   },
+   {
+    "path": ".github/workflows/deploy-production.yml",
+    "role": "edit",
+    "confidence": 0.3
+   },
+   {
+    "path": ".github/workflows/deploy-staging.yml",
+    "role": "edit",
+    "confidence": 0.3
+   }
+  ],
+  "seconds": 4.2,
+  "usage": [
+   {
+    "input": 5666,
+    "output": 964
+   }
+  ],
+  "recall": 0.71,
+  "precision": 0.33,
+  "recall_all": 0.71,
+  "precision_lenient": 0.53,
+  "pass": true,
+  "note": "recall 0.71, precision 0.33"
+ }
+]

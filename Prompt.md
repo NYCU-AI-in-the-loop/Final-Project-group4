@@ -197,3 +197,14 @@ Checked: 49 tests pass; headless AppTest in mock mode: submitting the form rende
 
 **Kept / changed:** kept the code check. Dropped the file cards (PR3) and the tiers prompt after measuring them; the larger-model run was not done. Removed two hold-out commits from 2020 (old repo layout).
 **Checked:** 86 tests pass (81 old + 5 new) with `PYTHONUTF8=0` and `1`; dev set 2 runs per approach, hold-out 2 runs each; one real analysis of the demo repo.
+
+---
+
+## 2026-12-01 — Multi-repo evaluation `evaluation`
+
+**Who:** bbbguji · **Tool / model:** Claude Code, Claude Opus 5.5 (suite runs: claude-haiku-5-5, claude-opus-5-5) · branch `feat/eval-v2` · **Related:** DECISIONS.md 2026-12-01; CP2 updated evaluation report
+
+1. "跟我討論該怎麼設計這個evaluation dataset、測試範圍。其中也可以測試將模型更新(opus5.5)的效果" → AI proposed repos after the training cutoff, issue text as descriptions, strata by file count and three setups; I chose each option (litestream + bottom + our repo, fastapi as a memory control, Opus two runs after a cost estimate).
+
+**Kept / changed:** kept the selection rule; fixed two selector bugs found while reviewing the picks (a 0-file PR counted as 2–3 files; fastapi tooling PRs not skipped, now the hold-out gitmoji rule). fastapi window moved before 2026-07 because only one new PR was left.
+**Checked:** 86 tests pass; every case list read before any model run; 2 runs per setup (Opus about $8 in total); the key stays in `.env`.
