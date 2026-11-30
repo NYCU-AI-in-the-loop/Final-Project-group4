@@ -44,6 +44,7 @@ the results page without an API key: the AI step returns a fixed sample, everyth
 - `impactmap/safety.py`: keeps secrets out of what is sent to the AI (skips `.env`/key files, hides key-like strings)
 - `impactmap/model_picker.py` / `model_picker.js`: model dropdown with individually disabled options
 - `app.py` Streamlit UI, `impactmap/cli.py` CLI
+- `PROMPT_CARD.md`: what the AI step does, how it is prompted, how it fails; `CLAUDE.md`: rules for AI coding agents in this repo
 
 
 ### OpenAI / Claude selection
