@@ -1,4 +1,5 @@
 """Streamlit UI: describe a planned change, see which files and teammates it affects."""
+import re
 from html import escape
 from pathlib import Path, PurePosixPath
 
@@ -186,6 +187,15 @@ def importers_of(repo_path, files):
     return repo_scan.importers(repo_path, list(files))
 
 
+def short(text, n):
+    return text if len(text) <= n else text[:n - 1] + "…"
+
+
+def md_text(text):
+    """Show text from other people literally inside markdown (no links, emphasis or headings)."""
+    return re.sub(r"([\\`*_{}\[\]()#+\-.!|<>~])", r"\\\1", text)
+
+
 def issue_card(number):
     """The card already on the board for issue `number` that lists files (its branch or claim)."""
     return next((c for c in cards if number and c.issue == number and c.files), None)
@@ -198,8 +208,10 @@ with st.form("describe", border=False):
                                placeholder='e.g. "Add password reset by email to the login page", '
                                            'or "I\'m working on #12"')
     if issues:
-        hints = ", ".join(f"#{i['number']} {i['title'][:40]}" for i in issues[:MAX_ISSUE_HINTS])
-        st.caption(f"Open issues: {hints}" + (" …" if len(issues) > MAX_ISSUE_HINTS else ""))
+        lines = [f"- #{i['number']} {md_text(short(i['title'], 80))}" for i in issues[:MAX_ISSUE_HINTS]]
+        if len(issues) > MAX_ISSUE_HINTS:
+            lines.append(f"- … and {len(issues) - MAX_ISSUE_HINTS} more")
+        st.caption("Open issues:\n" + "\n".join(lines))
     button_col, model_col = st.columns([1, 2.5], width=400, vertical_alignment="center")
     try:
         default_provider, _ = resolve_model()
