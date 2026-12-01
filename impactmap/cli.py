@@ -6,7 +6,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from . import github
-from .analyze import analyze
+from .analyze import analyze, next_steps
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
@@ -33,6 +33,10 @@ def main():
     print(f"source: {report.source}; provider: {report.provider}; model: {report.model}")
     skipped = f" (left out, size limit: {', '.join(report.context_skipped)})" if report.context_skipped else ""
     print("docs sent to the AI: " + (", ".join(report.context_files) or "none") + skipped)
+    if report.empty:
+        print("NO RESULT: no affected files were found, so this is not an impact map.")
+        for step in next_steps(report):
+            print("  -", step)
     for r in report.rows:
         branches = ", ".join(f"{b} ({a})" for b, a in r.branches)
         print(f"[{r.risk:6}] {r.confidence:.2f} {r.path}  -- {r.reason}"

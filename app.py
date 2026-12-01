@@ -9,7 +9,7 @@ from dotenv import load_dotenv
 import os
 
 from impactmap import claims as claim_comments, diagram, github, intention, repo_scan, mock
-from impactmap.analyze import analyze
+from impactmap.analyze import analyze, next_steps
 from impactmap.predictor import OffTopic, resolve_model, KEY_NAMES
 from impactmap.model_picker import model_picker
 from impactmap.team_diagram import team_diagram
@@ -425,9 +425,13 @@ def show_intention():
         else:
             st.warning(f"🟠 {diagram.work_label(other)} ({other.author}) {diagram.hit_text(level, shared)}. "
                        "Your change may break their code.")
-    if not hits:
+    if report and report.empty:
+        st.error("**No affected files found.** The analysis did not pick any file, so there is "
+                 "nothing to compare with other people's work. Next steps:\n\n"
+                 + "\n".join(f"- {step}" for step in next_steps(report)))
+    elif not hits:
         st.success("Nobody else is working on these files or on files that import them.")
-    if report:
+    if report and not report.empty:
         st.html(affected_table(report.rows), unsafe_allow_javascript=True)
     else:
         st.markdown("\n".join(f"- `{f}`" for f in my_files))

@@ -47,6 +47,10 @@ path, run `git fetch` there first so teammates' branches are visible (no issues 
 The UI requires at least one configured model API key for non-mock analysis. The CLI
 retains keyword fallback when its selected provider has no key; API failures also fall
 back to clearly labeled keyword matching.
+Keyword matching only compares words of the description (3+ letters) with file paths: it reads no
+docs or code, so a change such as "Add password reset by email" can match no file at all. When
+no file is found, the UI and CLI say so and list next steps (reword with words from file or
+folder names, add an API key, check the repository) instead of showing an empty impact map.
 Run with `IMPACTMAP_MOCK=1` (e.g. `IMPACTMAP_MOCK=1 streamlit run app.py`, or put it in `.env`) to see
 the results page without an API key: the AI step returns a fixed sample, everything else uses real repository data.
 
