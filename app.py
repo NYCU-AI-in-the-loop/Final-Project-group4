@@ -415,6 +415,8 @@ def also_me_picker():
     options = identity.suggestions(people, me)
     label = {email: f"{name} <{email}>" + (" · maybe you" if maybe else "") for name, email, maybe in options}
     picked = [e for e in st.session_state.get("also_me", []) if e not in label]   # typed in, not in git
+    # What is in effect now: a login typed but not applied with Enter still shows the old one here.
+    st.caption(md_text(identity.describe(me, also_me)))
     st.multiselect("Also me: hide these commit emails from the warnings", list(label) + picked, key="also_me",
                    format_func=lambda e: label.get(e, e), accept_new_options=True,
                    placeholder="Pick or type an email",

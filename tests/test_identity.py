@@ -1,5 +1,5 @@
 """Recognising the user's own commits from their GitHub login, strictly (issue #22)."""
-from impactmap.identity import is_me, suggestions
+from impactmap.identity import describe, is_me, suggestions
 
 
 def test_name_equal_to_login_case_insensitively():
@@ -39,3 +39,16 @@ def test_suggestions_put_likely_matches_first_and_leave_out_automatic_ones():
 def test_suggestions_match_a_short_git_name_inside_the_login():
     assert suggestions([("Kiki", "k123@school.edu"), ("Hans", "h@x")], "kiki0518")[0] == ("Kiki", "k123@school.edu", True)
     assert suggestions([("Kiki", "k123@school.edu")], "")[0] == ("Kiki", "k123@school.edu", False)
+
+
+def test_describe_says_what_is_hidden_right_now():
+    assert describe("tiangolo", []) == (
+        "Hiding work by tiangolo: commits named tiangolo or from tiangolo's GitHub noreply email. "
+        "Pick your other emails below.")
+    assert describe("tiangolo", ["tiangolo@gmail.com", "t@school.edu"]) == (
+        "Hiding work by tiangolo: commits named tiangolo or from tiangolo's GitHub noreply email, "
+        "and 2 picked emails: tiangolo@gmail.com, t@school.edu.")
+    assert describe(" ", ["t@school.edu"]) == (
+        "Hiding commits from 1 picked email: t@school.edu. Enter your GitHub login above to also hide "
+        "your PRs and noreply commits.")
+    assert describe("", []) == "Nothing is hidden: enter your GitHub login above, or pick your emails below."

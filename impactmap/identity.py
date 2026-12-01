@@ -47,3 +47,16 @@ def suggestions(authors, login):
         maybe = bool(login) and (_looks_like(local, login) or _looks_like(name, login))
         result.append((name, email, maybe))
     return sorted(result, key=lambda a: (not a[2], a[0].lower(), a[1]))
+
+
+def describe(login, emails):
+    """One plain sentence saying whose work is hidden right now, so a login typed but not yet applied shows."""
+    login = (login or "").strip()
+    emails = [e.strip() for e in emails if e.strip()]
+    picked = f"{len(emails)} picked email{'s' if len(emails) != 1 else ''}: {', '.join(emails)}"
+    if login:
+        auto = f"Hiding work by {login}: commits named {login} or from {login}'s GitHub noreply email"
+        return f"{auto}, and {picked}." if emails else f"{auto}. Pick your other emails below."
+    if emails:
+        return f"Hiding commits from {picked}. Enter your GitHub login above to also hide your PRs and noreply commits."
+    return "Nothing is hidden: enter your GitHub login above, or pick your emails below."

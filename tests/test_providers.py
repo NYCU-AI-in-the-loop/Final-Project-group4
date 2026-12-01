@@ -280,10 +280,14 @@ def test_ui_also_me_hides_my_emails_without_a_new_analysis(monkeypatch, people):
 
     def table():
         return next(h.proto.body for h in app.get('html') if 'im-table' in h.proto.body)
+    def in_effect():
+        return next(c.value for c in app.caption if 'Hiding' in c.value or 'Nothing is hidden' in c.value)
     picker = app.multiselect[0]
+    assert in_effect().startswith('Hiding work by alice')
     assert picker.options[0] == 'Alice Smith <alice@gmail.com> · maybe you'
     assert 'Alice Smith' in table() and 'alice-local' in table()
     picker.select('alice@gmail.com').run()
     assert not app.exception
     assert 'Alice Smith' not in table() and 'alice-local' not in table()
+    assert 'alice@gmail\\.com' in in_effect()            # markdown-escaped
     assert len(calls) == 1                               # no new analysis
