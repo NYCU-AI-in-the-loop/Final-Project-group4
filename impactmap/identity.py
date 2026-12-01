@@ -19,3 +19,31 @@ def is_me(name, email, login, emails=()):
         return False
     noreply = NOREPLY.fullmatch(email)
     return (name or "").strip().lower() == login or bool(noreply and noreply.group(1) == login)
+
+
+MIN_HINT = 4   # characters a name or email must share with the login to be suggested
+
+
+def _looks_like(text, login):
+    text = re.sub(r"[^a-z0-9]", "", text.lower())
+    return bool(text) and (login in text or (len(text) >= MIN_HINT and text in login))
+
+
+def suggestions(authors, login):
+    """[(name, email, maybe_me)] for the "Also me" list: one per email, likely matches first.
+
+    `authors` are (name, email) pairs from git. Authors is_me() already recognises are left out.
+    `maybe_me` is only a hint (the email's local part or the name resembles the login); nothing
+    is excluded until the user picks it.
+    """
+    login = (login or "").strip().lower()
+    seen, result = set(), []
+    for name, email in authors:
+        email = (email or "").strip().lower()
+        if not email or email in seen or is_me(name, email, login):
+            continue
+        seen.add(email)
+        local = email.split("@")[0].split("+")[-1]
+        maybe = bool(login) and (_looks_like(local, login) or _looks_like(name, login))
+        result.append((name, email, maybe))
+    return sorted(result, key=lambda a: (not a[2], a[0].lower(), a[1]))

@@ -1,5 +1,6 @@
 """Streamlit UI: describe a planned change, see which files and teammates it affects."""
 import re
+from collections import Counter
 from html import escape
 from pathlib import Path, PurePosixPath
 
@@ -8,8 +9,8 @@ from dotenv import load_dotenv
 
 import os
 
-from impactmap import claims as claim_comments, diagram, github, intention, repo_scan, mock
-from impactmap.analyze import analyze, next_steps
+from impactmap import claims as claim_comments, diagram, github, identity, intention, repo_scan, mock
+from impactmap.analyze import analyze, for_user, next_steps
 from impactmap.predictor import OffTopic, resolve_model, KEY_NAMES
 from impactmap.model_picker import model_picker
 from impactmap.team_diagram import team_diagram
@@ -167,6 +168,9 @@ with st.expander("Repository and settings", expanded=True):
 if repo_error:
     st.error(f"Could not open repository: {repo_error}. Change it under \"Repository and settings\".")
     st.stop()
+# Emails the user picked as theirs under "Also me" (issue #22). The list is drawn with the results,
+# but every part of the page above it already leaves those commits and branches out.
+also_me = st.session_state.get("also_me", [])
 st.caption(f"`{repo_input}` · {len(prs)} open PRs loaded as in-flight work" if prs else
            f"`{repo_input}` · local path: run `git fetch` there first so teammates' branches are up to date.")
 
@@ -216,13 +220,13 @@ def md_text(text):
 
 def my_issue_card(number):
     """My card for issue `number` that already lists files (my branch, PR or claim)."""
-    return next((c for c in cards if number and c.issue == number and c.files and diagram.owned_by(c, me)),
-                None)
+    return next((c for c in cards if number and c.issue == number and c.files
+                 and diagram.owned_by(c, me, also_me)), None)
 
 
 def others_on(number):
     """Other people's cards for issue `number`: their branch, PR, claim or assignment."""
-    return [c for c in cards if number and c.issue == number and not diagram.owned_by(c, me)]
+    return [c for c in cards if number and c.issue == number and not diagram.owned_by(c, me, also_me)]
 
 
 # One box for both kinds of intention. A form so that Cmd/Ctrl+Enter runs the analysis; outside a
@@ -306,7 +310,8 @@ if intent and intent["repo"] != repo_input:
     intent = None
 mine, my_files, my_importers, hits, report = None, [], [], {}, None
 if intent:
-    report = intent["report"]
+    # The analysis is kept as is; who "me" is applies on every run, so changing it needs no new AI call.
+    report = for_user(intent["report"], me, also_me) if intent["report"] else None
     existing = my_issue_card(intent["issue"])
     if existing:                     # my branch or claim for "#12": that card is me
         mine, my_files = existing, existing.files
@@ -322,12 +327,13 @@ if intent:
             my_importers = importers_of(repo, tuple(my_files))
         # My own assignment without files is replaced by my card; other people's work stays.
         cards = [c for c in cards if not (intent["issue"] and c.issue == intent["issue"]
-                                          and diagram.owned_by(c, me))]
+                                          and diagram.owned_by(c, me, also_me))]
         title = next((i["title"] for i in issues if i["number"] == intent["issue"]), intent["text"])
         mine = diagram.Card(id="draft", kind="draft", title=title.strip().splitlines()[0] if title.strip() else "you",
                             author=me or "you", files=my_files, issue=intent["issue"])
         cards.append(mine)
-    hits = diagram.collisions(cards, mine.id, my_files, my_importers, issue=intent["issue"], me=me)
+    hits = diagram.collisions(cards, mine.id, my_files, my_importers, issue=intent["issue"], me=me,
+                              emails=also_me)
 
 st.subheader("Who is working on what")
 for w in team_warnings:
@@ -394,10 +400,34 @@ def claim_dialog(issue, files_guess, comment_id=0):
         st.rerun()
 
 
+@st.cache_data(ttl=600, show_spinner=False)
+def recent_people(repo_path, days, heads):
+    """(name, email) of everyone with a recent commit, most commits first; `heads` is the cache key."""
+    counts = Counter()
+    for per_file in repo_scan.recent_authors(repo_path, days).values():
+        counts.update(per_file)
+    return [author for author, _ in counts.most_common()]
+
+
+def also_me_picker():
+    """Emails the user marks as their own. Commits by their login's name or noreply email need none."""
+    people = recent_people(repo, int(days), heads) + [(b.author, b.email) for b in branches]
+    options = identity.suggestions(people, me)
+    label = {email: f"{name} <{email}>" + (" · maybe you" if maybe else "") for name, email, maybe in options}
+    picked = [e for e in st.session_state.get("also_me", []) if e not in label]   # typed in, not in git
+    st.multiselect("Also me: hide these commit emails from the warnings", list(label) + picked, key="also_me",
+                   format_func=lambda e: label.get(e, e), accept_new_options=True,
+                   placeholder="Pick or type an email",
+                   help="Git commits record a name and an email, not a GitHub login. Commits whose author "
+                        "name is your login, or that use your GitHub noreply email, are hidden already; "
+                        "pick your other emails here. Nothing is sent anywhere.")
+
+
 def show_intention():
     st.divider()
     st.subheader("Your intention")
     st.text(intent["text"])
+    also_me_picker()
     if report:
         for w in intent["warnings"] + report.warnings:
             st.warning(w)

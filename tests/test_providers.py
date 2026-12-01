@@ -5,7 +5,7 @@ import pytest
 
 from impactmap.predictor import predict, resolve_model, OffTopic
 from impactmap.analyze import analyze
-from test_analyze import repo  # noqa: F401
+from test_analyze import fake_client, people, repo  # noqa: F401
 
 
 @pytest.fixture(autouse=True)
@@ -249,3 +249,41 @@ def test_ui_invalid_provider_defaults_to_openai(monkeypatch, configured_provider
 def picker_data(app):
     # The page has several custom components; the model picker is the one with options.
     return next(d for d in (json.loads(c.proto.json) for c in app.get('bidi_component')) if 'options' in d)
+
+
+def test_ui_also_me_hides_my_emails_without_a_new_analysis(monkeypatch, people):
+    import dotenv
+    monkeypatch.setattr(dotenv, 'load_dotenv', lambda *a, **k: None)
+    from streamlit.testing.v1 import AppTest
+    from impactmap import github, repo_scan
+    import importlib
+    module = importlib.import_module('impactmap.analyze')
+    real_analyze, calls = module.analyze, []
+    files = repo_scan.list_files(people)
+    client = fake_client({'off_topic': False, 'files': [{'path': f, 'reason': 'x', 'confidence': .5} for f in files]})
+
+    def counted(*args, **kwargs):
+        calls.append(kwargs)
+        kwargs.pop('provider'), kwargs.pop('model')
+        return real_analyze(*args, predictor=lambda d, f, readme='', **k: predict(d, f, readme, client=client), **kwargs)
+    monkeypatch.setattr(github, 'prepare', lambda url: (str(people), [], []))
+    monkeypatch.setattr(module, 'analyze', counted)
+    monkeypatch.setenv('IMPACTMAP_MOCK', '1')
+    import streamlit as st
+    st.cache_data.clear()                                # other UI tests cached another repository
+    app = AppTest.from_file('../app.py', default_timeout=30).run()
+    app.text_input[1].input('alice')                     # Your GitHub login
+    app.text_input[2].input('main')                      # base branch
+    app.text_area[0].input('Add password reset to login')
+    app.button[0].click().run()
+    assert not app.exception
+
+    def table():
+        return next(h.proto.body for h in app.get('html') if 'im-table' in h.proto.body)
+    picker = app.multiselect[0]
+    assert picker.options[0] == 'Alice Smith <alice@gmail.com> · maybe you'
+    assert 'Alice Smith' in table() and 'alice-local' in table()
+    picker.select('alice@gmail.com').run()
+    assert not app.exception
+    assert 'Alice Smith' not in table() and 'alice-local' not in table()
+    assert len(calls) == 1                               # no new analysis

@@ -1,5 +1,5 @@
 """Recognising the user's own commits from their GitHub login, strictly (issue #22)."""
-from impactmap.identity import is_me
+from impactmap.identity import is_me, suggestions
 
 
 def test_name_equal_to_login_case_insensitively():
@@ -23,3 +23,19 @@ def test_emails_the_user_picked():
 def test_nothing_is_me_without_a_login_or_emails():
     assert not is_me("", "", "")
     assert not is_me("alice", "alice@users.noreply.github.com", "")
+
+
+def test_suggestions_put_likely_matches_first_and_leave_out_automatic_ones():
+    authors = [("Bob", "bob@x"), ("Alice Smith", "alice@gmail.com"), ("Ali", "ali@x"),
+               ("alice", "a1@x"), ("Alice Smith", "1+alice@users.noreply.github.com"), ("Al", "a.l@school.edu")]
+    assert suggestions(authors, "alice") == [
+        ("Alice Smith", "alice@gmail.com", True),        # email local part = login
+        ("Al", "a.l@school.edu", False),
+        ("Ali", "ali@x", False),                         # "ali" is in "alice", but too short to suggest
+        ("Bob", "bob@x", False),
+    ]                                                    # name = login and noreply: excluded already
+
+
+def test_suggestions_match_a_short_git_name_inside_the_login():
+    assert suggestions([("Kiki", "k123@school.edu"), ("Hans", "h@x")], "kiki0518")[0] == ("Kiki", "k123@school.edu", True)
+    assert suggestions([("Kiki", "k123@school.edu")], "")[0] == ("Kiki", "k123@school.edu", False)
