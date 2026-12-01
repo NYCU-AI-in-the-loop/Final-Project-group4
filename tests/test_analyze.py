@@ -5,13 +5,14 @@ from types import SimpleNamespace
 import pytest
 
 from impactmap import repo_scan
-from impactmap.analyze import analyze, next_steps
+from impactmap.analyze import analyze, for_user, next_steps
 from impactmap.predictor import OffTopic, predict, predict_keywords
 
 
-def run(repo, *args, author="alice"):
-    env = {"GIT_AUTHOR_NAME": author, "GIT_AUTHOR_EMAIL": f"{author}@x", "GIT_COMMITTER_NAME": author,
-           "GIT_COMMITTER_EMAIL": f"{author}@x", "PATH": "/usr/bin:/bin:/opt/homebrew/bin"}
+def run(repo, *args, author="alice", email=None):
+    email = email or f"{author}@x"
+    env = {"GIT_AUTHOR_NAME": author, "GIT_AUTHOR_EMAIL": email, "GIT_COMMITTER_NAME": author,
+           "GIT_COMMITTER_EMAIL": email, "PATH": "/usr/bin:/bin:/opt/homebrew/bin"}
     subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, env=env)
 
 
@@ -54,7 +55,16 @@ def fake_client(payload):
 
 def test_in_flight_skips_merged_branches(repo):
     branches = repo_scan.in_flight_branches(repo, "main")
-    assert [(b.name, b.author, b.files) for b in branches] == [("bob-auth", "bob", ["api/auth.py"])]
+    assert [(b.name, b.author, b.files, b.email) for b in branches] == [("bob-auth", "bob", ["api/auth.py"], "bob@x")]
+
+
+def test_recent_authors_tell_people_apart_by_email(repo):
+    # Two people named Alex; one person who changed her name and the case of her email.
+    for name, email in [("Alex", "alex.a@x"), ("Alex", "alex.b@x"), ("Alice", "Alice.S@x"), ("Alice Smith", "alice.s@x")]:
+        write(repo, "api/auth.py", f"# {name} {email}\n")
+        run(repo, "commit", "-am", "edit", author=name, email=email)
+    assert repo_scan.recent_authors(repo)["api/auth.py"] == {
+        ("Alex", "alex.a@x"): 1, ("Alex", "alex.b@x"): 1, ("Alice Smith", "alice.s@x"): 2, ("alice", "alice@x"): 1}
 
 
 def test_import_graph_python_and_ts(repo):
@@ -137,3 +147,64 @@ def test_file_without_recent_commits(repo):
     report = analyze(repo, "Add password reset to login", me="alice", days=0,
                      predictor=lambda d, f, readme="", **kw: predict(d, f, readme, client=client))
     assert report.rows[0].recent == []
+
+
+def picked(repo, me, emails=(), **kw):
+    """analyze() with every file predicted, so each file's recent authors are in the report."""
+    files = repo_scan.list_files(repo)
+    client = fake_client({"off_topic": False, "files": [{"path": f, "reason": "x", "confidence": 0.5} for f in files]})
+    return analyze(repo, "Add password reset to login", me=me, exclude_emails=emails, base="main",
+                   predictor=lambda d, f, readme="", **k: predict(d, f, readme, client=client), **kw)
+
+
+def recent(report, path):
+    return dict(next(r for r in report.rows if r.path == path).recent)
+
+
+@pytest.fixture
+def people(repo):
+    """Alice commits as "Alice Smith" from her laptop and through GitHub's web UI; two people are named Alex."""
+    for name, email, text in [("Alice Smith", "alice@gmail.com", "1"), ("Alice Smith", "9+alice@users.noreply.github.com", "2"),
+                              ("Alex", "alex.a@x", "3"), ("Alex", "alex.b@x", "4")]:
+        write(repo, "api/users.py", f"from api.auth import login  # {text}\n")
+        run(repo, "commit", "-am", "edit", author=name, email=email)
+    run(repo, "switch", "-c", "alice-local")              # Alice's branch without a PR
+    write(repo, "web/src/client.ts", "export const login = 2\n")
+    run(repo, "commit", "-am", "wip", author="Alice Smith", email="alice@gmail.com")
+    run(repo, "switch", "main")
+    return repo
+
+
+def test_own_commits_by_another_name_need_the_email(people):
+    report = picked(people, "alice")
+    assert recent(report, "api/users.py") == {"Alice Smith": 1, "Alex": 1}      # noreply commit left out
+    assert "alice-local" in [b.name for b in report.branches]
+    report = picked(people, "alice", emails=["alice@gmail.com"])
+    assert "Alice Smith" not in recent(report, "api/users.py")
+    assert "alice-local" not in [b.name for b in report.branches]
+
+
+def test_people_with_the_same_name_are_excluded_separately(people):
+    rows = next(r for r in picked(people, "", emails=["alex.a@x"]).rows if r.path == "api/users.py").recent
+    assert [name for name, _ in rows].count("Alex") == 1
+
+
+def test_changing_who_i_am_needs_no_new_analysis(people):
+    calls = []
+    files = repo_scan.list_files(people)
+    client = fake_client({"off_topic": False, "files": [{"path": f, "reason": "x", "confidence": 0.5} for f in files]})
+
+    def predictor(d, f, readme="", **k):
+        calls.append(d)
+        return predict(d, f, readme, client=client)
+
+    report = analyze(people, "Add password reset to login", base="main", predictor=predictor)
+    client_ts = next(r for r in report.rows if r.path == "web/src/client.ts")
+    assert client_ts.risk == "high"                    # Alice's own branch, seen by nobody in particular
+
+    mine = for_user(report, "alice", ["alice@gmail.com"])
+    assert calls == ["Add password reset to login"]    # the AI was asked once
+    again = picked(people, "alice", ["alice@gmail.com"])
+    assert (mine.rows, mine.branches) == (again.rows, again.branches)
+    assert next(r for r in mine.rows if r.path == "web/src/client.ts").risk == "medium"   # only CODEOWNERS left
+    assert for_user(mine, "", []) == report            # and back

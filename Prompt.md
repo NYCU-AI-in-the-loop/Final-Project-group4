@@ -258,3 +258,17 @@ Checked: 49 tests pass; headless AppTest in mock mode: submitting the form rende
 
 **Kept / changed:** kept the selection rule; fixed two selector bugs found while reviewing the picks (a 0-file PR counted as 2–3 files; fastapi tooling PRs not skipped, now the hold-out gitmoji rule). fastapi window moved before 2026-07 because only one new PR was left.
 **Checked:** 86 tests pass; every case list read before any model run; 2 runs per setup (Opus about $8 in total); the key stays in `.env`.
+
+---
+
+## 2026-12-01 — Exclude the user's own commits by email `bug fix`
+
+**Who:** hansliao2015 · **Tool / model:** Claude Code, Claude Opus 5.5 · branch `fix/22-exclude-own-commits` · **Related:** issue #22, DECISIONS.md 2026-12-01 (own work)
+
+1. "我覺得現在的做法感覺有點naive" and follow-ups → AI explained that git commits have a name and an email but no login, and compared guessing (name rules, local git config, GitHub API) with a strict default plus manual exclusion; I chose strict + manual by email, no API and no local git config, and rewrote #22.
+2. "因為改的東西比較多，可以分不同commit，然後確認沒問題再繼續做。我覺得可以改analyze的架構" → five commits: emails in `repo_scan`, `identity.is_me`, `analyze()` split into `for_user()`, the **Also me** picker and `--exclude-email`, then this doc commit; I approved each step before the next and tried the picker in the UI.
+3. "press enter to apply，好像使用者沒有辦法確定現在生效的是什麼？" → a line saying what is hidden right now (`identity.describe`).
+
+**Kept / changed:** I rejected tags in the login field (kept the login single, used tags for emails) and reading the local git config.
+**Checked:** 104 tests pass (91 old + 13 new; most new tests were seen failing before the code); template repo in mock mode and with the Claude API: login `tiangolo` shows Sebastián Ramírez until `tiangolo@gmail.com` is picked, `alejsdev` is hidden by her noreply email, and neither change calls the AI again. Browser check: the AI drove the page in Chrome (Playwright, mock mode, login `tiangolo`); it found "Select all" in the picker, emails shown as mailto links and a repeated hint, all fixed in the last code commit. Not covered: the board (the template repo has no branches without a PR) and narrow screens.
+

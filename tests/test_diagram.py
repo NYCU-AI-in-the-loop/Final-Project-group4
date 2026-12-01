@@ -24,3 +24,14 @@ def test_my_own_other_work_is_not_a_collision():
     mine = card("draft", "kiki", ["a.py"], kind="draft")
     old = card("issue:10", "kiki", ["a.py"], issue=10, kind="planned")
     assert collisions([mine, old], "draft", ["a.py"], [], me="kiki") == {}
+
+
+def test_branch_without_a_pr_is_mine_by_email():
+    branch = Card(id="branch:alice-local", kind="branch", title="x", author="Alice Smith", files=["a.py"],
+                  email="alice@gmail.com")
+    assert not owned_by(branch, "alice")
+    assert owned_by(branch, "alice", emails=["alice@gmail.com"])
+    assert collisions([branch], "draft", ["a.py"], [], me="alice", emails=["alice@gmail.com"]) == {}
+    noreply = Card(id="branch:b", kind="branch", title="x", author="Alice Smith", files=[],
+                   email="1+alice@users.noreply.github.com")
+    assert owned_by(noreply, "alice")

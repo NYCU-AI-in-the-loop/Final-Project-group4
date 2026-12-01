@@ -28,13 +28,20 @@ details, double-click to open on GitHub.
 Branches are linked to issues by the PR's `Closes #N` / `Fixes #N`, otherwise by the branch name
 (`issue-30`, `30-add-export`).
 
+Your own work is left out of the warnings. Git commits record a name and an email, not a GitHub
+login, so only exact matches are hidden automatically: commits whose author name is your login, or
+that use your GitHub noreply email (`login@users.noreply.github.com` or `123+login@…`). Pick your
+other commit emails under **Also me** at the top of the results (likely ones are marked "maybe you",
+never pre-selected), or type one in and press Enter. The table and the board update without a new
+AI call. A line under the settings (and above the list) says what is hidden right now.
+
 ### Setup and run
 
 ```bash
 uv venv && source .venv/bin/activate && uv pip install -r requirements.txt
 # Edit the existing .env; for a new checkout only: cp .env.example .env
 streamlit run app.py              # UI
-python -m impactmap.cli "Add password reset by email" [--repo URL_or_path] [--me login]   # CLI
+python -m impactmap.cli "Add password reset by email" [--repo URL_or_path] [--me login] [--exclude-email EMAIL]   # CLI
 python -m pytest -q tests         # tests
 python -m evals.run_prompt_suite --label my-run   # prompt test suite (real model, see evals/README.md)
 ```
