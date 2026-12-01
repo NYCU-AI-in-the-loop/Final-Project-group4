@@ -270,5 +270,5 @@ Checked: 49 tests pass; headless AppTest in mock mode: submitting the form rende
 3. "press enter to apply，好像使用者沒有辦法確定現在生效的是什麼？" → a line saying what is hidden right now (`identity.describe`).
 
 **Kept / changed:** I rejected tags in the login field (kept the login single, used tags for emails) and reading the local git config.
-**Checked:** 104 tests pass (91 old + 13 new; most new tests were seen failing before the code); template repo in mock mode and with OpenAI: login `tiangolo` shows Sebastián Ramírez until `tiangolo@gmail.com` is picked, `alejsdev` is hidden by her noreply email, and neither change calls the AI again.
+**Checked:** 104 tests pass (91 old + 13 new; most new tests were seen failing before the code); template repo in mock mode and with the Claude API: login `tiangolo` shows Sebastián Ramírez until `tiangolo@gmail.com` is picked, `alejsdev` is hidden by her noreply email, and neither change calls the AI again. Browser check: the AI drove the page in Chrome (Playwright, mock mode, login `tiangolo`); it found "Select all" in the picker, emails shown as mailto links and a repeated hint, all fixed in the last code commit. Not covered: the board (the template repo has no branches without a PR) and narrow screens.
 
