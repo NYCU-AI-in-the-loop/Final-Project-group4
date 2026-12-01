@@ -124,6 +124,30 @@ def in_flight_branches(repo, base):
     return branches
 
 
+def recent_commits(repo, ref, n):
+    """Last `n` first-parent commits of `ref`, oldest first."""
+    return git(repo, "rev-list", "--first-parent", f"-n{n}", ref).split()[::-1]
+
+
+def branch_commits(repo, base, branch):
+    """(commit on `base` where `branch` forked, the branch's own commits oldest first)."""
+    fork = git(repo, "merge-base", base, branch).strip()
+    return fork, git(repo, "rev-list", "--first-parent", f"{base}..{branch}").split()[::-1]
+
+
+def commit_info(repo, shas):
+    """{sha: {"short", "subject", "author", "when"}} for the given commits, in one git call."""
+    if not shas:
+        return {}
+    out = git(repo, "show", "-s", "--format=%H%x1f%h%x1f%s%x1f%an%x1f%ar", *shas)
+    info = {}
+    for line in out.splitlines():
+        parts = line.split("\x1f")
+        if len(parts) == 5:
+            info[parts[0]] = dict(zip(("short", "subject", "author", "when"), parts[1:]))
+    return info
+
+
 # ---------- import graph (Python + JS/TS) ----------
 
 PY_IMPORT = re.compile(r"^\s*(?:from\s+(\.*[\w.]*)\s+import\s+([\w, ]+)|import\s+([\w.]+))", re.M)
@@ -222,3 +246,10 @@ def _normalize(parts):
         elif p != ".":
             out.append(p)
     return out
+
+
+def importers(repo, files, limit=20):
+    """Files that import any of `files` (one hop), excluding `files` themselves."""
+    targets = set(files)
+    graph = import_graph(repo, list_files(repo))
+    return sorted(f for f, imported in graph.items() if imported & targets and f not in targets)[:limit]

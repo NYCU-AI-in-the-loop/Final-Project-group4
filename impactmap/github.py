@@ -6,9 +6,11 @@ branches of the repo itself, so we fetch each open PR's head as a remote ref.
 import json
 import os
 import re
+import urllib.error
 import urllib.request
 from pathlib import Path
 
+from . import claims as claims_mod
 from .repo_scan import git
 
 URL_RE = re.compile(r"^(?:https?://)?github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?/?$")
@@ -20,14 +22,36 @@ def parse_url(text):
     return (m.group(1), m.group(2)) if m else None
 
 
-def open_prs(owner, name):
-    req = urllib.request.Request(f"https://api.github.com/repos/{owner}/{name}/pulls?state=open&per_page=100",
+API = "https://api.github.com"
+
+
+def api(path, method="GET", body=None):
+    """Call a GitHub REST API path and return the decoded JSON; sends GITHUB_TOKEN when it is set."""
+    data = None if body is None else json.dumps(body).encode()
+    req = urllib.request.Request(API + path, data=data, method=method,
                                  headers={"Accept": "application/vnd.github+json"})
-    if os.getenv("GITHUB_TOKEN"):
-        req.add_header("Authorization", f"Bearer {os.environ['GITHUB_TOKEN']}")
+    if data is not None:
+        req.add_header("Content-Type", "application/json")
+    if os.getenv("GITHUB_TOKEN", "").strip():
+        req.add_header("Authorization", f"Bearer {os.environ['GITHUB_TOKEN'].strip()}")
     with urllib.request.urlopen(req, timeout=15) as resp:
-        return [{"number": p["number"], "title": p["title"], "login": p["user"]["login"]}
-                for p in json.load(resp)]
+        return json.load(resp)
+
+
+def open_prs(owner, name):
+    """`branch` is the PR's head branch name and `body` its description: both link it to an issue."""
+    return [{"number": p["number"], "title": p["title"], "login": p["user"]["login"],
+             "branch": p["head"]["ref"], "body": p["body"] or "", "url": p["html_url"]}
+            for p in api(f"/repos/{owner}/{name}/pulls?state=open&per_page=100")]
+
+
+def open_issues(owner, name):
+    """Open issues (not PRs: the issues API lists both) with their assignees' logins."""
+    return [{"number": i["number"], "title": i["title"], "login": i["user"]["login"],
+             "assignees": [a["login"] for a in i["assignees"]], "comments": i["comments"],
+             "url": i["html_url"], "body": i["body"] or ""}
+            for i in api(f"/repos/{owner}/{name}/issues?state=open&per_page=100")
+            if "pull_request" not in i]
 
 
 def prepare(url, cache_dir=CACHE_DIR):
@@ -56,3 +80,110 @@ def prepare(url, cache_dir=CACHE_DIR):
         git(path, "fetch", "--quiet", "origin",
             *[f"+refs/pull/{p['number']}/head:refs/remotes/pr/{p['number']}" for p in prs])
     return path, prs, warnings
+
+
+def issue_claims(owner, name, issues):
+    """{issue number: Claim} from Impact Map comments, plus warnings for unreadable ones.
+
+    Only issues with comments are fetched (one request each). If a bot or person left
+    several claim comments, the most recently updated one wins.
+    """
+    found, warnings = {}, []
+    for issue in issues:
+        if not issue["comments"]:
+            continue
+        for c in api(f"/repos/{owner}/{name}/issues/{issue['number']}/comments?per_page=100"):
+            try:
+                claim = claims_mod.parse(c["body"])
+            except claims_mod.BadClaim as e:
+                warnings.append(f"Issue #{issue['number']}: skipped an Impact Map comment ({e}).")
+                continue
+            if claim is None:
+                continue
+            claim.issue, claim.comment_id, claim.updated_at = issue["number"], c["id"], c["updated_at"]
+            old = found.get(issue["number"])
+            if old is None or claim.updated_at >= old.updated_at:
+                found[issue["number"]] = claim
+    return found, warnings
+
+
+def current_login():
+    """GitHub login that GITHUB_TOKEN belongs to, or "" without a usable token.
+
+    Git's user.name often differs from the GitHub login that PRs and assignees use.
+    """
+    if not os.getenv("GITHUB_TOKEN", "").strip():
+        return ""
+    try:
+        return api("/user")["login"]
+    except Exception:
+        return ""
+
+
+# GitHub's closing keywords: "Closes #12", "fixes: #12", "Resolved #12" ...
+CLOSES_RE = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#(\d+)\b", re.I)
+# Last part of a branch name: "issue-30", "issue_30-x", "30-add-export", "30_fix".
+BRANCH_ISSUE_RE = re.compile(r"^(?:issue[-_]?(\d+)(?!\d)|(\d+)[-_])", re.I)
+
+
+def issue_in_branch_name(branch):
+    m = BRANCH_ISSUE_RE.match(branch.rsplit("/", 1)[-1])
+    return int(m.group(1) or m.group(2)) if m else None
+
+
+def link_issues(branch_names, prs, issue_numbers):
+    """{branch name: issue number} for branches that belong to an open issue.
+
+    A PR ref (pr/<n>) is linked by its description's closing keyword first, then by its head
+    branch name; other branches by their own name. Numbers that are not open issues are ignored.
+    A name like "release/2-rc" still links to #2 if #2 is open: branch names are only a hint.
+    """
+    by_ref = {f"pr/{p['number']}": p for p in prs}
+    open_numbers = set(issue_numbers)
+    links = {}
+    for name in branch_names:
+        pr = by_ref.get(name)
+        candidates = [int(n) for n in CLOSES_RE.findall(pr["body"])] if pr else []
+        candidates.append(issue_in_branch_name(pr["branch"] if pr else name))
+        found = next((n for n in candidates if n in open_numbers), None)
+        if found is not None:
+            links[name] = found
+    return links
+
+
+
+class WriteError(RuntimeError):
+    """A GitHub write failed; the message says what to fix."""
+
+
+def save_claim(owner, name, number, body, comment_id=0, login=""):
+    """Post the claim comment on an issue (or edit our existing one) and assign `login`.
+
+    One claim comment per issue: pass the existing comment's id to update it instead of adding
+    another. Returns (comment URL, warnings). This is a public write: callers must have the
+    user confirm first.
+    """
+    if not os.getenv("GITHUB_TOKEN", "").strip():
+        raise WriteError("Set GITHUB_TOKEN in .env (with permission to write issues) to post claims.")
+    repo = f"/repos/{owner}/{name}"
+    try:
+        if comment_id:
+            comment = api(f"{repo}/issues/comments/{comment_id}", "PATCH", {"body": body})
+        else:
+            comment = api(f"{repo}/issues/{number}/comments", "POST", {"body": body})
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403, 404):
+            raise WriteError(f"GitHub refused the comment on #{number} (HTTP {e.code}). Check that "
+                             "GITHUB_TOKEN can write issues in this repository.") from e
+        raise WriteError(f"Could not post the comment on #{number} (HTTP {e.code}).") from e
+
+    warnings = []
+    if login:
+        try:
+            issue = api(f"{repo}/issues/{number}/assignees", "POST", {"assignees": [login]})
+            # GitHub answers 201 but silently skips people who cannot be assigned.
+            if login not in [a["login"] for a in issue.get("assignees", [])]:
+                warnings.append(f"{login} could not be assigned to #{number} (not a collaborator?).")
+        except urllib.error.HTTPError as e:
+            warnings.append(f"Comment posted, but assigning {login} failed (HTTP {e.code}).")
+    return comment["html_url"], warnings

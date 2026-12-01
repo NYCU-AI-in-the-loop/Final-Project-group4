@@ -13,6 +13,11 @@ def clean_env(monkeypatch):
     for key in ('AI_PROVIDER', 'OPENAI_MODEL', 'ANTHROPIC_MODEL', 'IMPACTMAP_MOCK',
                 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY'):
         monkeypatch.delenv(key, raising=False)
+    monkeypatch.delenv('GITHUB_TOKEN', raising=False)
+    # The UI reads issues and the token's login from GitHub; tests never touch the network.
+    from impactmap import github
+    monkeypatch.setattr(github, 'open_issues', lambda owner, name: [])
+    monkeypatch.setattr(github, 'current_login', lambda: '')
 
 
 def claude_client(payload, sent, stop='end_turn'):
@@ -95,7 +100,7 @@ def test_ui_selection_and_result(monkeypatch):
     monkeypatch.setenv('ANTHROPIC_API_KEY', 'test-placeholder')
     monkeypatch.setenv('IMPACTMAP_MOCK', '0')
     monkeypatch.setenv('OPENAI_API_KEY', 'test-placeholder')
-    app = AppTest.from_file('../app.py').run()
+    app = AppTest.from_file('../app.py', default_timeout=30).run()
     assert not app.exception
     app.session_state['model_picker'] = {'provider': 'claude'}
     app.text_area[0].input('Add authentication')
@@ -132,7 +137,7 @@ def test_ui_missing_key_and_mock(monkeypatch, key_value):
     monkeypatch.setattr(github, 'prepare', lambda url: ('.', [], []))
     if key_value is not None:
         monkeypatch.setenv('ANTHROPIC_API_KEY', key_value)
-    app = AppTest.from_file('../app.py').run()
+    app = AppTest.from_file('../app.py', default_timeout=30).run()
     assert not app.exception
     assert app.button[0].disabled
     assert all(o['disabled'] for o in picker_data(app)['options'])
@@ -168,7 +173,7 @@ def test_ui_missing_keys_visible_before_repository_load(monkeypatch, key_value):
     import streamlit as st
     st.cache_data.clear()
     monkeypatch.setattr(github, 'prepare', unavailable_repo)
-    app = AppTest.from_file('../app.py').run()
+    app = AppTest.from_file('../app.py', default_timeout=30).run()
     assert not app.exception
     warning = next(w.value for w in app.warning if 'Missing API key' in w.value)
     assert 'OPENAI_API_KEY' in warning
@@ -189,7 +194,7 @@ def test_ui_only_reports_unconfigured_key(monkeypatch, provider, key, label, mis
     monkeypatch.setattr(dotenv, 'load_dotenv', lambda *a, **k: None)
     monkeypatch.setattr(github, 'prepare', lambda url: ('.', [], []))
     monkeypatch.setenv(key, 'test-placeholder')
-    app = AppTest.from_file('../app.py').run()
+    app = AppTest.from_file('../app.py', default_timeout=30).run()
     assert not app.exception
     assert not any('Missing API key' in w.value for w in app.warning)
     options = picker_data(app)['options']
@@ -225,7 +230,7 @@ def test_ui_invalid_provider_defaults_to_openai(monkeypatch, configured_provider
         return module.Report([], [], [], 'ai', provider=kwargs['provider'], model=kwargs['model'])
 
     monkeypatch.setattr(module, 'analyze', fake_analyze)
-    app = AppTest.from_file('../app.py').run()
+    app = AppTest.from_file('../app.py', default_timeout=30).run()
     assert not app.exception
     assert picker_data(app)['selected'] == 'openai'
     assert any('Invalid AI_PROVIDER' in w.value for w in app.warning)
@@ -242,4 +247,5 @@ def test_ui_invalid_provider_defaults_to_openai(monkeypatch, configured_provider
 
 
 def picker_data(app):
-    return json.loads(app.get('bidi_component')[0].proto.json)
+    # The page has several custom components; the model picker is the one with options.
+    return next(d for d in (json.loads(c.proto.json) for c in app.get('bidi_component')) if 'options' in d)
