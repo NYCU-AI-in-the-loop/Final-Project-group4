@@ -51,6 +51,13 @@
 **Why:** Make configuration problems visible before submission while allowing users with either provider to work. This explicitly makes missing credentials a UI prerequisite; the earlier “never block” principle still applies to collaboration-risk warnings. CLI keyword fallback and API-failure fallback are unchanged.
 **Implementation:** A small Streamlit v2 component (`impactmap/model_picker.py` and `.js`) renders a native select with individually disabled options. The dependency now requires Streamlit 1.67 or newer. Selection alone makes no model API request; availability checks only inspect nonblank values, not credential validity or credits.
 
+## 2026-11-24 — Code steward: hansliao2015 for PR #13
+**What:** hansliao2015 was code steward for PR #13 (vv-chang, Claude support alongside OpenAI): requested changes (a bad `AI_PROVIDER` crashed the page; a missing key blocked analysis instead of falling back to keywords; no DECISIONS.md entry or AI-involvement note), then approved the revision (63 tests passed), agreeing to leave the missing-key blocking to a follow-up PR, and merged it.
+**Handoff:** the suggested DECISIONS.md line for the default model change (`gpt-4o-mini` → `gpt-6-luna`) is not added yet.
+
+## 2026-11-24 — Code steward: hansliao2015 for PR #15
+**What:** hansliao2015 was code steward for PR #15 (vv-chang, API key availability in the model dropdown): checked locally that with one key the other model shows "(Missing API key)" and cannot be selected, and with no key a "Missing API key" notice appears; 70 tests passed; approved and merged it.
+
 ## 2026-11-26 — Git output is always read as UTF-8 (issue #21)
 **What:** `git()` decodes UTF-8 (`errors="replace"`) and runs git with `core.quotePath=false` and `i18n.logOutputEncoding=UTF-8`; the CLI prints `?` for characters its output encoding lacks.
 **Why:** On CP950 Windows a non-ASCII author name crashed Analyze (Group 16, #14). Beyond the issue, the check found non-ASCII paths came back as `"\347\231..."` on every OS, and fixing `git()` alone made `cli > out.txt` crash on "é". Rejected: asking users to set `PYTHONUTF8=1`. Led by bbbguji.
