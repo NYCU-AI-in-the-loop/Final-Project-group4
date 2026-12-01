@@ -72,7 +72,8 @@ def cards(repo, base, prs, issues, claims, branches, history=None):
         issue = links.get(b.name, 0)
         fork, commits = (history or {}).get(b.name) or repo_scan.branch_commits(repo, base, b.name)
         result.append(Card(id=f"branch:{b.name}", kind="pr" if pr else "branch",
-                           title=pr["title"] if pr else b.name, author=b.author, files=b.files,
+                           title=pr["title"] if pr else b.name,
+                           author=pr.get("login") or b.author if pr else b.author, files=b.files,
                            issue=issue, branch=pr["branch"] if pr else b.name.removeprefix("origin/"),
                            pr=pr["number"] if pr else 0,
                            url=pr.get("url", "") if pr else issue_url.get(issue, ""),
@@ -93,18 +94,31 @@ def cards(repo, base, prs, issues, claims, branches, history=None):
     return result
 
 
-def collisions(all_cards, mine_id, files, importers):
+def owned_by(card, login):
+    """Whether `login` is the card's author or one of its assignees (case-insensitive).
+
+    Branches without a PR carry the git author name, which may differ from the login: such a
+    branch counts as someone else's, so the worst case is a warning about my own work.
+    """
+    return bool(login) and login.lower() in {a.strip().lower() for a in card.author.split(",")}
+
+
+def collisions(all_cards, mine_id, files, importers, issue=0, me=""):
     """{card id: (level, files)} for cards that collide with my intention.
 
-    "direct": the card edits a file I will edit. "indirect": it edits a file that imports one of
-    mine, so my change can break it without a merge conflict.
+    "direct": the card edits a file I will edit, or is other work on my `issue` (then the files
+    may be empty: someone is assigned but listed none). "indirect": it edits a file that imports
+    one of mine, so my change can break it without a merge conflict. My own other work (`me`)
+    is left out.
     """
     mine, near = set(files), set(importers) - set(files)
     hits = {}
     for card in all_cards:
-        if card.id == mine_id:
+        if card.id == mine_id or owned_by(card, me):
             continue
-        if shared := sorted(mine & set(card.files)):
+        if issue and card.issue == issue:
+            hits[card.id] = ("direct", sorted(mine & set(card.files)))
+        elif shared := sorted(mine & set(card.files)):
             hits[card.id] = ("direct", shared)
         elif shared := sorted(near & set(card.files)):
             hits[card.id] = ("indirect", shared)
@@ -147,12 +161,18 @@ def card_tip(card, hit=None):
     elif card.kind == "unknown":
         lines.append(("muted", "Nobody has listed the files yet"))
     if hit:
-        level, shared = hit
-        what = "edits the same files as you" if level == "direct" else "edits files that import yours"
-        lines.append(("warn", f"⚠ {what}: " + ", ".join(PurePosixPath(f).name for f in shared)))
+        lines.append(("warn", "⚠ " + hit_text(*hit, short=True)))
     hint = "Click for details" + (" · double-click to open on GitHub" if card.url else "")
     lines.append(("hint", hint))
     return lines
+
+
+def hit_text(level, shared, short=False):
+    """What a collision means, e.g. "edits the same files as you: a.py, b.py"."""
+    if not shared:
+        return "already works on the same issue as you"
+    what = "edits the same files as you" if level == "direct" else "edits files that import yours"
+    return f"{what}: " + ", ".join(PurePosixPath(f).name if short else f"`{f}`" for f in shared)
 
 
 def commit_tip(info):
@@ -231,7 +251,7 @@ def elements(main_commits, all_cards, commits=None, mine=None, hits=None):
         if mine not in row_of or other_id not in row_of:
             continue
         gap = abs(row_of[other_id] - row_of[mine])
-        what = "Same files" if level == "direct" else "Imports your files"
+        what = "Imports your files" if level != "direct" else "Same files" if shared else "Same issue"
         tip = [("title", what)] + [("file", f) for f in shared]
         els.append({"data": {"id": f"overlap:{other_id}", "source": mine, "target": other_id,
                              "bend": -2 * (24 + 14 * gap), "tip": tip},

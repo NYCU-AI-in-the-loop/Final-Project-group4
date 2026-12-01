@@ -214,9 +214,15 @@ def md_text(text):
     return re.sub(r"([\\`*_{}\[\]()#+\-.!|<>~])", r"\\\1", text)
 
 
-def issue_card(number):
-    """The card already on the board for issue `number` that lists files (its branch or claim)."""
-    return next((c for c in cards if number and c.issue == number and c.files), None)
+def my_issue_card(number):
+    """My card for issue `number` that already lists files (my branch, PR or claim)."""
+    return next((c for c in cards if number and c.issue == number and c.files and diagram.owned_by(c, me)),
+                None)
+
+
+def others_on(number):
+    """Other people's cards for issue `number`: their branch, PR, claim or assignment."""
+    return [c for c in cards if number and c.issue == number and not diagram.owned_by(c, me)]
 
 
 # One box for both kinds of intention. A form so that Cmd/Ctrl+Enter runs the analysis; outside a
@@ -275,9 +281,10 @@ if submitted:
                    "treating your text as a description of the change.")
     saved = {"repo": repo_input, "text": text, "issue": issue["number"] if issue else 0,
              "report": None, "warnings": list(repo_warnings)}
-    # An issue whose branch or claim already lists its files needs no AI: those are resolved
-    # below on every run, so they stay current. Otherwise the AI predicts the files.
-    if not issue_card(saved["issue"]):
+    # An issue whose branch or claim already lists its files needs no AI: mine, or someone else's
+    # (then I would edit the same files). Those are resolved below on every run, so they stay
+    # current. Otherwise the AI predicts the files.
+    if not my_issue_card(saved["issue"]) and not any(c.files for c in others_on(saved["issue"])):
         provider, model = resolve_model(provider)
         if not mock.enabled() and not os.getenv(KEY_NAMES[provider], "").strip():
             st.error(f"Missing API key: {KEY_NAMES[provider]}. "
@@ -300,23 +307,27 @@ if intent and intent["repo"] != repo_input:
 mine, my_files, my_importers, hits, report = None, [], [], {}, None
 if intent:
     report = intent["report"]
-    existing = issue_card(intent["issue"])
-    if existing:                     # "#12" already has a branch or a claim: that card is me
+    existing = my_issue_card(intent["issue"])
+    if existing:                     # my branch or claim for "#12": that card is me
         mine, my_files = existing, existing.files
         my_importers = importers_of(repo, tuple(my_files))
-    elif report:
-        my_files = [r.path for r in report.rows if r.kind == "predicted"]
-        # Only files that import mine are indirect collisions; "worth checking" files are ones the
-        # AI read and expects to stay unchanged.
-        my_importers = [r.path for r in report.rows if r.kind == "imports a predicted file"]
-        # An assigned issue without files is replaced by my card for it.
-        cards = [c for c in cards if not (intent["issue"] and c.issue == intent["issue"])]
+    else:
+        if report:
+            my_files = [r.path for r in report.rows if r.kind == "predicted"]
+            # Only files that import mine are indirect collisions; "worth checking" files are ones
+            # the AI read and expects to stay unchanged.
+            my_importers = [r.path for r in report.rows if r.kind == "imports a predicted file"]
+        else:                        # someone else's branch or claim for "#12" lists the files
+            my_files = sorted({f for c in others_on(intent["issue"]) for f in c.files})
+            my_importers = importers_of(repo, tuple(my_files))
+        # My own assignment without files is replaced by my card; other people's work stays.
+        cards = [c for c in cards if not (intent["issue"] and c.issue == intent["issue"]
+                                          and diagram.owned_by(c, me))]
         title = next((i["title"] for i in issues if i["number"] == intent["issue"]), intent["text"])
         mine = diagram.Card(id="draft", kind="draft", title=title.strip().splitlines()[0] if title.strip() else "you",
                             author=me or "you", files=my_files, issue=intent["issue"])
         cards.append(mine)
-    if mine:
-        hits = diagram.collisions(cards, mine.id, my_files, my_importers)
+    hits = diagram.collisions(cards, mine.id, my_files, my_importers, issue=intent["issue"], me=me)
 
 st.subheader("Who is working on what")
 for w in team_warnings:
@@ -388,20 +399,27 @@ def show_intention():
         label = {"ai": f"AI ({report.provider} · {report.model})", "mock": "MOCK data (AI not called)"}.get(
             report.source, "keyword matching (not AI)")
         st.info(f"Predicted files come from **{label}**. They are guesses: check them before acting.")
-    else:
+    elif mine.kind != "draft":
         where = "your branch" if mine.commits else f"the claim comment on #{mine.issue}"
         st.caption(f"Files from {where}.")
+    elif my_files:
+        st.caption(f"Files from other people's work on #{mine.issue} (no AI call).")
     by_id = {c.id: c for c in cards}
-    ordered = sorted(hits.items(), key=lambda kv: kv[1][0] != "direct")
+    # Someone else on my issue first, then same files, then files that import mine.
+    ordered = sorted(hits.items(), key=lambda kv: (not (mine.issue and by_id[kv[0]].issue == mine.issue),
+                                                   kv[1][0] != "direct"))
     for card_id, (level, shared) in ordered:
         other = by_id[card_id]
-        names = ", ".join(f"`{f}`" for f in shared)
-        if level == "direct":
-            st.error(f"🔴 {diagram.work_label(other)} ({other.author}) edits the same files: {names}. "
+        if mine.issue and other.issue == mine.issue:
+            where = f"branch `{other.branch}`" if other.branch else diagram.STATUS[other.kind]
+            st.error(f"🔴 #{mine.issue} is already taken by {other.author} ({where}). "
+                     "Talk to them before you start.")
+        elif level == "direct":
+            st.error(f"🔴 {diagram.work_label(other)} ({other.author}) {diagram.hit_text(level, shared)}. "
                      "Talk to them before you start.")
         else:
-            st.warning(f"🟠 {diagram.work_label(other)} ({other.author}) edits files that import yours: "
-                       f"{names}. Your change may break their code.")
+            st.warning(f"🟠 {diagram.work_label(other)} ({other.author}) {diagram.hit_text(level, shared)}. "
+                       "Your change may break their code.")
     if not hits:
         st.success("Nobody else is working on these files or on files that import them.")
     if report:
@@ -410,9 +428,10 @@ def show_intention():
         st.markdown("\n".join(f"- `{f}`" for f in my_files))
 
     issue = next((i for i in issues if i["number"] == intent["issue"]), None)
-    started = {c.issue for c in cards if c.kind in ("pr", "branch", "planned") and c.issue}
     claim_col, clear_col = st.columns([1, 1], width=360)
-    if issue and issue["number"] not in started and github.parse_url(repo_input):
+    # Claiming is offered only while nobody else has the issue and I have not started a branch.
+    if issue and not others_on(issue["number"]) and mine.kind == "draft" \
+            and github.parse_url(repo_input):
         if claim_col.button(f"Claim #{issue['number']}", type="primary"):
             claim_dialog(issue, my_files)
     if clear_col.button("Clear"):
@@ -430,9 +449,8 @@ def show_card(card):
                + (f" · issue #{card.issue}" if card.issue else "")
                + (f" · claimed {card.since[:10]}" if card.since else ""))
     if card.id in hits:
-        level, shared = hits[card.id]
-        what = "Edits the same files as you" if level == "direct" else "Edits files that import yours"
-        st.warning(f"{what}: " + ", ".join(f"`{f}`" for f in shared))
+        text = diagram.hit_text(*hits[card.id])
+        st.warning(text[0].upper() + text[1:])
     if card.files:
         st.markdown("\n".join(f"- `{f}`" for f in card.files))
     elif card.kind == "unknown":
