@@ -12,11 +12,13 @@ branch, open PR, or claimed issue) then marks what collides with you:
 - Below the board, each collision is listed with whom to talk to, followed by your files.
 
 For "#12", the files come from its branch or claim comment if it has one (no AI call); otherwise
-the AI predicts them from the issue. The AI picks likely files from the file list, then reads their
+the AI predicts them from the issue. If someone else already has #12 (branch, PR, claim or
+assignment), their card is shown in red as "#12 is already taken by X". The AI picks likely files from the file list, then reads their
 code and keeps as "predicted" the ones the change will modify; the rest are listed as "worth
 checking" and do not count as collisions. If #12 is not claimed yet, **Claim #12** lets you edit the file
 list, see overlaps, and read the exact comment before it is posted to the issue (and you are
-assigned); other people's Impact Map then show it as a planned card. A free-text change is a
+assigned); other people's Impact Map then show it as a planned card. On your own claim,
+**Update claim #12** edits that comment instead of posting another. A free-text change is a
 private card that only you see. With nothing entered, the board just shows who works where.
 
 The board is a canvas: drag to move, scroll or use the zoom control, ⛶ for full screen. Cards show

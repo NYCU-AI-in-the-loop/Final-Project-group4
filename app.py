@@ -358,7 +358,7 @@ def overlap_labels(files, skip_issue):
 
 
 @st.dialog("Claim issue", width="large")
-def claim_dialog(issue, files_guess):
+def claim_dialog(issue, files_guess, comment_id=0):
     n = issue["number"]
     st.markdown(f"**[#{n}]({issue['url']})**")
     st.text(issue["title"])
@@ -375,11 +375,16 @@ def claim_dialog(issue, files_guess):
     for label, author, shared in overlaps:
         st.warning(f"{label} ({author}) also edits " + ", ".join(f"`{f}`" for f in shared))
     body = claim_comments.build(me, files, overlaps)
-    st.caption(f"Posting adds this comment to #{n} (public) and assigns {me}:")
+    if comment_id:
+        st.caption(f"Saving replaces your claim comment on #{n} (public) with this:")
+    else:
+        st.caption(f"Posting adds this comment to #{n} (public) and assigns {me}:")
     st.code(body, language="markdown")
-    if st.button("Post comment and assign me", type="primary", disabled=not files):
+    label = "Update comment" if comment_id else "Post comment and assign me"
+    if st.button(label, type="primary", disabled=not files):
         try:
-            url, warnings = github.save_claim(*github.parse_url(repo_input), n, body, login=me)
+            url, warnings = github.save_claim(*github.parse_url(repo_input), n, body,
+                                              comment_id=comment_id, login=me)
         except github.WriteError as e:
             st.error(str(e))
             return
@@ -429,10 +434,15 @@ def show_intention():
 
     issue = next((i for i in issues if i["number"] == intent["issue"]), None)
     claim_col, clear_col = st.columns([1, 1], width=360)
-    # Claiming is offered only while nobody else has the issue and I have not started a branch.
-    if issue and not others_on(issue["number"]) and mine.kind == "draft" \
+    # Claiming is offered only while nobody else has the issue and I have not started a branch;
+    # my existing claim comment is edited in place, never posted twice.
+    if issue and not others_on(issue["number"]) and mine.kind in ("draft", "planned") \
             and github.parse_url(repo_input):
-        if claim_col.button(f"Claim #{issue['number']}", type="primary"):
+        n = issue["number"]
+        if mine.kind == "planned":
+            if claim_col.button(f"Update claim #{n}"):
+                claim_dialog(issue, my_files, comment_id=claims[n].comment_id)
+        elif claim_col.button(f"Claim #{n}", type="primary"):
             claim_dialog(issue, my_files)
     if clear_col.button("Clear"):
         del st.session_state["intention"]
