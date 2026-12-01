@@ -1,7 +1,7 @@
 """Combine the AI prediction with git facts into a ranked impact report."""
 from dataclasses import dataclass, field
 
-from . import context, repo_scan, safety
+from . import context, identity, repo_scan, safety
 from .predictor import predict
 
 RISK_ORDER = {"high": 0, "medium": 1, "low": 2}
@@ -56,8 +56,13 @@ def next_steps(report):
     return steps
 
 
-def analyze(repo, description, me="", base=None, days=90, predictor=predict, prs=(), provider=None, model=None):
-    """`prs`: open PRs from github.prepare(); their refs are named pr/<number>."""
+def analyze(repo, description, me="", base=None, days=90, predictor=predict, prs=(), provider=None, model=None,
+            exclude_emails=()):
+    """`prs`: open PRs from github.prepare(); their refs are named pr/<number>.
+
+    `me` (a GitHub login) and `exclude_emails` say which commits and branches are the user's own
+    (identity.is_me); those are left out.
+    """
     base = base or repo_scan.default_base(repo)
     files = repo_scan.list_files(repo)
     docs = context.build(repo, files)
@@ -80,8 +85,9 @@ def analyze(repo, description, me="", base=None, days=90, predictor=predict, prs
     pr_login = {f"pr/{p['number']}": p["login"] for p in prs}
     branches = repo_scan.in_flight_branches(repo, base)
     for b in branches:
-        b.author = pr_login.get(b.name, b.author)
-    branches = [b for b in branches if b.author != me]
+        if b.name in pr_login:       # a PR belongs to its GitHub author, whoever made the last commit
+            b.author, b.email = pr_login[b.name], ""
+    branches = [b for b in branches if not identity.is_me(b.author, b.email, me, exclude_emails)]
 
     touching = {}
     for b in branches:
@@ -102,7 +108,8 @@ def analyze(repo, description, me="", base=None, days=90, predictor=predict, prs
 
     for row in rows.values():
         row.owners = repo_scan.owners_for(rules, row.path)
-        row.recent = [(name, n) for (name, _), n in authors[row.path].most_common() if name != me][:3]
+        row.recent = [(name, n) for (name, email), n in authors[row.path].most_common()
+                      if not identity.is_me(name, email, me, exclude_emails)][:3]
         row.branches = touching.get(row.path, [])
         if row.branches:
             row.risk = "high" if row.kind == "predicted" else "medium"

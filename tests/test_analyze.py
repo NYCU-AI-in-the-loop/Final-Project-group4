@@ -147,3 +147,43 @@ def test_file_without_recent_commits(repo):
     report = analyze(repo, "Add password reset to login", me="alice", days=0,
                      predictor=lambda d, f, readme="", **kw: predict(d, f, readme, client=client))
     assert report.rows[0].recent == []
+
+
+def picked(repo, me, emails=(), **kw):
+    """analyze() with every file predicted, so each file's recent authors are in the report."""
+    files = repo_scan.list_files(repo)
+    client = fake_client({"off_topic": False, "files": [{"path": f, "reason": "x", "confidence": 0.5} for f in files]})
+    return analyze(repo, "Add password reset to login", me=me, exclude_emails=emails, base="main",
+                   predictor=lambda d, f, readme="", **k: predict(d, f, readme, client=client), **kw)
+
+
+def recent(report, path):
+    return dict(next(r for r in report.rows if r.path == path).recent)
+
+
+@pytest.fixture
+def people(repo):
+    """Alice commits as "Alice Smith" from her laptop and through GitHub's web UI; two people are named Alex."""
+    for name, email, text in [("Alice Smith", "alice@gmail.com", "1"), ("Alice Smith", "9+alice@users.noreply.github.com", "2"),
+                              ("Alex", "alex.a@x", "3"), ("Alex", "alex.b@x", "4")]:
+        write(repo, "api/users.py", f"from api.auth import login  # {text}\n")
+        run(repo, "commit", "-am", "edit", author=name, email=email)
+    run(repo, "switch", "-c", "alice-local")              # Alice's branch without a PR
+    write(repo, "web/src/client.ts", "export const login = 2\n")
+    run(repo, "commit", "-am", "wip", author="Alice Smith", email="alice@gmail.com")
+    run(repo, "switch", "main")
+    return repo
+
+
+def test_own_commits_by_another_name_need_the_email(people):
+    report = picked(people, "alice")
+    assert recent(report, "api/users.py") == {"Alice Smith": 1, "Alex": 1}      # noreply commit left out
+    assert "alice-local" in [b.name for b in report.branches]
+    report = picked(people, "alice", emails=["alice@gmail.com"])
+    assert "Alice Smith" not in recent(report, "api/users.py")
+    assert "alice-local" not in [b.name for b in report.branches]
+
+
+def test_people_with_the_same_name_are_excluded_separately(people):
+    rows = next(r for r in picked(people, "", emails=["alex.a@x"]).rows if r.path == "api/users.py").recent
+    assert [name for name, _ in rows].count("Alex") == 1
