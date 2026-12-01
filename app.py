@@ -173,10 +173,28 @@ st.caption(f"`{repo_input}` · {len(prs)} open PRs loaded as in-flight work" if 
 ISSUE_TEXT_LIMIT = 4000   # characters of an issue sent to the AI
 MAX_ISSUE_HINTS = 6
 
+
+
+@st.cache_data(ttl=600, show_spinner="Reading branches...")
+def load_branches(repo_path, base, heads):
+    """Unmerged branches, their commits and the commits shown on the board.
+
+    `heads` (every ref and the commit it points to) is only the cache key: the git history is
+    read again when a branch moves, not on every rerun or card click.
+    """
+    branches = repo_scan.in_flight_branches(repo_path, base)
+    history = {b.name: repo_scan.branch_commits(repo_path, base, b.name) for b in branches}
+    main_commits = repo_scan.recent_commits(repo_path, base, diagram.MAIN_COMMITS)
+    shown = main_commits + [sha for _, commits in history.values() for sha in commits[-diagram.MAX_DOTS:]]
+    return branches, history, main_commits, repo_scan.commit_info(repo_path, shown)
+
+
 # Everyone's in-flight work, read before the form so "#12" can be looked up.
 issues, claims, team_warnings = load_team(repo_input)
 try:
-    cards = diagram.cards(repo, base, prs, issues, claims, repo_scan.in_flight_branches(repo, base))
+    heads = repo_scan.git(repo, "for-each-ref", "--format=%(refname) %(objectname)")
+    branches, history, main_commits, commit_info = load_branches(repo, base, heads)
+    cards = diagram.cards(repo, base, prs, issues, claims, branches, history)
 except RuntimeError as e:
     st.error(f"Could not read the git history: {e}")
     st.stop()
@@ -303,14 +321,7 @@ if intent:
 st.subheader("Who is working on what")
 for w in team_warnings:
     st.warning(w)
-try:
-    main_commits = repo_scan.recent_commits(repo, base, diagram.MAIN_COMMITS)
-    shown = main_commits + [sha for c in cards for sha in c.commits[-diagram.MAX_DOTS:]]
-    elements, height = diagram.elements(main_commits, cards, repo_scan.commit_info(repo, shown),
-                                        mine=mine.id if mine else None, hits=hits)
-except RuntimeError as e:
-    st.error(f"Could not read the git history: {e}")
-    st.stop()
+elements, height = diagram.elements(main_commits, cards, commit_info, mine=mine.id if mine else None, hits=hits)
 selection = team_diagram(key="team_diagram",
                          data={"elements": elements, "height": height, "scope": repo_input,
                                "selected": st.session_state.get("team_diagram", {}).get("selected")},

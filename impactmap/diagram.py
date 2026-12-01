@@ -51,10 +51,11 @@ class Card:
     since: str = ""           # when the claim comment was last updated (ISO time)
 
 
-def cards(repo, base, prs, issues, claims, branches):
+def cards(repo, base, prs, issues, claims, branches, history=None):
     """One card per piece of in-flight work.
 
-    `branches`: repo_scan.in_flight_branches(); `claims`: {issue number: Claim}.
+    `branches`: repo_scan.in_flight_branches(); `claims`: {issue number: Claim};
+    `history`: {branch name: repo_scan.branch_commits()}, read from git when missing.
     A branch linked to an issue represents that issue (its real diff wins over the claim);
     a claimed issue without a branch is "planned"; an assigned issue without either is "unknown".
     """
@@ -69,7 +70,7 @@ def cards(repo, base, prs, issues, claims, branches):
             continue
         pr = pr_by_ref.get(b.name)
         issue = links.get(b.name, 0)
-        fork, commits = repo_scan.branch_commits(repo, base, b.name)
+        fork, commits = (history or {}).get(b.name) or repo_scan.branch_commits(repo, base, b.name)
         result.append(Card(id=f"branch:{b.name}", kind="pr" if pr else "branch",
                            title=pr["title"] if pr else b.name, author=b.author, files=b.files,
                            issue=issue, branch=pr["branch"] if pr else b.name.removeprefix("origin/"),

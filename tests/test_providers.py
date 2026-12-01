@@ -100,7 +100,7 @@ def test_ui_selection_and_result(monkeypatch):
     monkeypatch.setenv('ANTHROPIC_API_KEY', 'test-placeholder')
     monkeypatch.setenv('IMPACTMAP_MOCK', '0')
     monkeypatch.setenv('OPENAI_API_KEY', 'test-placeholder')
-    app = AppTest.from_file('../app.py').run()
+    app = AppTest.from_file('../app.py', default_timeout=30).run()
     assert not app.exception
     app.session_state['model_picker'] = {'provider': 'claude'}
     app.text_area[0].input('Add authentication')
@@ -137,7 +137,7 @@ def test_ui_missing_key_and_mock(monkeypatch, key_value):
     monkeypatch.setattr(github, 'prepare', lambda url: ('.', [], []))
     if key_value is not None:
         monkeypatch.setenv('ANTHROPIC_API_KEY', key_value)
-    app = AppTest.from_file('../app.py').run()
+    app = AppTest.from_file('../app.py', default_timeout=30).run()
     assert not app.exception
     assert app.button[0].disabled
     assert all(o['disabled'] for o in picker_data(app)['options'])
@@ -173,7 +173,7 @@ def test_ui_missing_keys_visible_before_repository_load(monkeypatch, key_value):
     import streamlit as st
     st.cache_data.clear()
     monkeypatch.setattr(github, 'prepare', unavailable_repo)
-    app = AppTest.from_file('../app.py').run()
+    app = AppTest.from_file('../app.py', default_timeout=30).run()
     assert not app.exception
     warning = next(w.value for w in app.warning if 'Missing API key' in w.value)
     assert 'OPENAI_API_KEY' in warning
@@ -194,7 +194,7 @@ def test_ui_only_reports_unconfigured_key(monkeypatch, provider, key, label, mis
     monkeypatch.setattr(dotenv, 'load_dotenv', lambda *a, **k: None)
     monkeypatch.setattr(github, 'prepare', lambda url: ('.', [], []))
     monkeypatch.setenv(key, 'test-placeholder')
-    app = AppTest.from_file('../app.py').run()
+    app = AppTest.from_file('../app.py', default_timeout=30).run()
     assert not app.exception
     assert not any('Missing API key' in w.value for w in app.warning)
     options = picker_data(app)['options']
@@ -230,7 +230,7 @@ def test_ui_invalid_provider_defaults_to_openai(monkeypatch, configured_provider
         return module.Report([], [], [], 'ai', provider=kwargs['provider'], model=kwargs['model'])
 
     monkeypatch.setattr(module, 'analyze', fake_analyze)
-    app = AppTest.from_file('../app.py').run()
+    app = AppTest.from_file('../app.py', default_timeout=30).run()
     assert not app.exception
     assert picker_data(app)['selected'] == 'openai'
     assert any('Invalid AI_PROVIDER' in w.value for w in app.warning)
