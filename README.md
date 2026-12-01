@@ -33,7 +33,7 @@ login, so only exact matches are hidden automatically: commits whose author name
 that use your GitHub noreply email (`login@users.noreply.github.com` or `123+login@…`). Pick your
 other commit emails under **Also me** at the top of the results (likely ones are marked "maybe you",
 never pre-selected), or type one in and press Enter. The table and the board update without a new
-AI call, and a line above the list says what is hidden right now.
+AI call. A line under the settings (and above the list) says what is hidden right now.
 
 ### Setup and run
 

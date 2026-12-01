@@ -56,7 +56,7 @@ def describe(login, emails):
     picked = f"{len(emails)} picked email{'s' if len(emails) != 1 else ''}: {', '.join(emails)}"
     if login:
         auto = f"Hiding work by {login}: commits named {login} or from {login}'s GitHub noreply email"
-        return f"{auto}, and {picked}." if emails else f"{auto}. Pick your other emails below."
+        return f"{auto}, and {picked}." if emails else f"{auto}. Pick your other emails under \"Also me\" in the results."
     if emails:
         return f"Hiding commits from {picked}. Enter your GitHub login above to also hide your PRs and noreply commits."
-    return "Nothing is hidden: enter your GitHub login above, or pick your emails below."
+    return "Nothing is hidden: enter your GitHub login above, or pick your emails under \"Also me\" in the results."

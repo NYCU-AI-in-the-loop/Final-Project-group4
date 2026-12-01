@@ -46,6 +46,11 @@ def load_team(text):
     return issues, claims, warnings
 
 
+def md_text(text):
+    """Show text from other people literally inside markdown (no links, emphasis or headings)."""
+    return re.sub(r"([\\`*_{}\[\]()#+\-.!|<>~])", r"\\\1", text)
+
+
 @st.cache_data(ttl=3600, show_spinner=False)
 def my_login():
     return github.current_login()
@@ -151,6 +156,10 @@ if not mock.enabled():
             "(see `.env.example`), then restart Streamlit."
         )
 
+# Emails the user picked as theirs under "Also me" (issue #22). The list is drawn with the results,
+# but every part of the page leaves those commits and branches out.
+also_me = st.session_state.get("also_me", [])
+
 # Settings stay under the title (not in the sidebar: toggling it lagged after an analysis),
 # in an expander that starts open so first-time users see the repository, and can fold it away.
 with st.expander("Repository and settings", expanded=True):
@@ -165,12 +174,11 @@ with st.expander("Repository and settings", expanded=True):
         me = col_me.text_input("Your GitHub login (excluded from warnings)", value=my_login())
         base = col_base.text_input("Base branch", value=repo_scan.default_base(repo))
         days = col_days.number_input("Recent-author window (days)", 7, 365, 90)
+        # What is in effect now, next to the login: one typed but not applied with Enter shows the old one.
+        st.caption(md_text(identity.describe(me, also_me)))
 if repo_error:
     st.error(f"Could not open repository: {repo_error}. Change it under \"Repository and settings\".")
     st.stop()
-# Emails the user picked as theirs under "Also me" (issue #22). The list is drawn with the results,
-# but every part of the page above it already leaves those commits and branches out.
-also_me = st.session_state.get("also_me", [])
 st.caption(f"`{repo_input}` · {len(prs)} open PRs loaded as in-flight work" if prs else
            f"`{repo_input}` · local path: run `git fetch` there first so teammates' branches are up to date.")
 
@@ -211,11 +219,6 @@ def importers_of(repo_path, files):
 
 def short(text, n):
     return text if len(text) <= n else text[:n - 1] + "…"
-
-
-def md_text(text):
-    """Show text from other people literally inside markdown (no links, emphasis or headings)."""
-    return re.sub(r"([\\`*_{}\[\]()#+\-.!|<>~])", r"\\\1", text)
 
 
 def my_issue_card(number):

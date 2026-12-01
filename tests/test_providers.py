@@ -274,6 +274,8 @@ def test_ui_also_me_hides_my_emails_without_a_new_analysis(monkeypatch, people):
     app = AppTest.from_file('../app.py', default_timeout=30).run()
     app.text_input[1].input('alice')                     # Your GitHub login
     app.text_input[2].input('main')                      # base branch
+    app.run()
+    assert any(c.value.startswith('Hiding work by alice') for c in app.caption)   # shown before analysing
     app.text_area[0].input('Add password reset to login')
     app.button[0].click().run()
     assert not app.exception
