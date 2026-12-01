@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from impactmap import repo_scan
-from impactmap.analyze import analyze, next_steps
+from impactmap.analyze import analyze, for_user, next_steps
 from impactmap.predictor import OffTopic, predict, predict_keywords
 
 
@@ -187,3 +187,24 @@ def test_own_commits_by_another_name_need_the_email(people):
 def test_people_with_the_same_name_are_excluded_separately(people):
     rows = next(r for r in picked(people, "", emails=["alex.a@x"]).rows if r.path == "api/users.py").recent
     assert [name for name, _ in rows].count("Alex") == 1
+
+
+def test_changing_who_i_am_needs_no_new_analysis(people):
+    calls = []
+    files = repo_scan.list_files(people)
+    client = fake_client({"off_topic": False, "files": [{"path": f, "reason": "x", "confidence": 0.5} for f in files]})
+
+    def predictor(d, f, readme="", **k):
+        calls.append(d)
+        return predict(d, f, readme, client=client)
+
+    report = analyze(people, "Add password reset to login", base="main", predictor=predictor)
+    client_ts = next(r for r in report.rows if r.path == "web/src/client.ts")
+    assert client_ts.risk == "high"                    # Alice's own branch, seen by nobody in particular
+
+    mine = for_user(report, "alice", ["alice@gmail.com"])
+    assert calls == ["Add password reset to login"]    # the AI was asked once
+    again = picked(people, "alice", ["alice@gmail.com"])
+    assert (mine.rows, mine.branches) == (again.rows, again.branches)
+    assert next(r for r in mine.rows if r.path == "web/src/client.ts").risk == "medium"   # only CODEOWNERS left
+    assert for_user(mine, "", []) == report            # and back
