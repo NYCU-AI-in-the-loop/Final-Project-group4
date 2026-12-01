@@ -288,7 +288,9 @@ if intent:
         my_importers = importers_of(repo, tuple(my_files))
     elif report:
         my_files = [r.path for r in report.rows if r.kind == "predicted"]
-        my_importers = [r.path for r in report.rows if r.kind != "predicted"]
+        # Only files that import mine are indirect collisions; "worth checking" files are ones the
+        # AI read and expects to stay unchanged.
+        my_importers = [r.path for r in report.rows if r.kind == "imports a predicted file"]
         # An assigned issue without files is replaced by my card for it.
         cards = [c for c in cards if not (intent["issue"] and c.issue == intent["issue"])]
         title = next((i["title"] for i in issues if i["number"] == intent["issue"]), intent["text"])

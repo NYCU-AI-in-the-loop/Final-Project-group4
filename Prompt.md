@@ -202,3 +202,37 @@ Checked: 49 tests pass; headless AppTest in mock mode: submitting the form rende
 **Kept / changed:** AI proposed a mode switch for the two kinds of input; the team chose one text box. AI's first board design compared every pair of cards; replaced by collisions against the intention. Inside Streamlit's shadow DOM, Cytoscape's hover events never fire, so hover is tracked on the canvas element; headless Chrome refuses real full screen, so a window-filling fallback was added.
 **Checked:** 77 existing tests pass after each commit (Python 3.12 venv; no new tests yet). AppTest with fake issue data: no input (neutral), "#7" with a claim (no AI call, its card marked as mine), free text, "#9" unclaimed (Claim #9 shown), "#99" unknown (warning). Headless Chrome: pan, hover tips on cards, commits and arcs, click keeps the view, window-filling full screen. Not checked: real browser full screen, wheel zoom, double-click opening GitHub.
 
+---
+
+## 2026-11-29 — Prompt test suite with Claude `new feature`
+
+**Who:** bbbguji · **Tool / model:** Claude Code, Claude Opus 5.5 (suite runs: claude-haiku-5-5) · branch `feat/prompt-test-suite` · **Related:** DECISIONS.md 2026-11-29 (prompt test suite)
+
+1. (summary) Asked the AI to build the prompt test suite and run it on Claude with the team's API key → `evals/run_prompt_suite.py`, `evals/prompt_cases.json` (12 fixed cases + 10 commit replays), results in `evals/results/`.
+
+**Kept / changed:** kept the AI's runner and cases. The AI's first fix (prompt: never list new files) changed nothing measurable over two runs, so it was dropped, as were two prompt changes for precision (v2–v4). Kept only the JSON parsing fix, which came from a real failure (R8).
+**Checked:** 81 tests pass (77 old + 4 new); 3 of the 4 new tests fail on the old parser. Suite run twice per version (10 runs); the key stays in the gitignored `.env` and appears in no result file.
+
+---
+
+## 2026-11-29 — CLAUDE.md and prompt documentation card `summary`
+
+**Who:** bbbguji · **Tool / model:** Claude Code, Claude Opus 5.5 · branch `docs/claude-md-prompt-card` · **Related:** CP2 (CLAUDE.md, prompt documentation card)
+
+1. "先更新最新進度後，做 CLAUDE.md 和 prompt documentation card。有任何問題都和我討論" → `CLAUDE.md` (commands, design rules, how to change the prompt, team process), `PROMPT_CARD.md` (what the AI does, how it is prompted, how it fails), one README line linking both.
+
+**Kept / changed:** kept the AI's structure. Removed two claims the eval data cannot support (confidence vs. correctness is not recorded); the rule "commit/push only when asked" was cut to "the author reads every changed line".
+**Checked:** every number in the card matches `evals/README.md`; 81 tests pass.
+
+---
+
+## 2026-11-30 — Raising prediction precision `new feature`
+
+**Who:** bbbguji · **Tool / model:** Claude Code, Claude Opus 5.5 (suite runs: claude-haiku-5-5) · branch `feat/precision` · **Related:** DECISIONS.md 2026-11-30 (code check); issue #18
+
+1. "現在在最新的main下，仔細思考後，和我討論改善方法，嘗試把正確率拉高。我任何問題都先和我確認" → AI proposed five approaches; I chose four (edit/check tiers, code check, file cards, a larger model), a hold-out set with PR descriptions, and lenient scoring next to the strict one.
+2. Decisions asked one by one (run the cheap ones first, hold-out rule 2023 or later, adjust the code check once, keep only the best, UI later).
+3. "把這些限制寫進 evals/README.md。另外列出表格比較不同方法在不同資料上的數據" → comparison table and "Limits of this evaluation" in `evals/README.md`; card and CLAUDE.md updated, plus vv-chang's notes on #25 (`--provider claude`) and #26 (no key disables Analyze).
+
+**Kept / changed:** kept the code check. Dropped the file cards (PR3) and the tiers prompt after measuring them; the larger-model run was not done. Removed two hold-out commits from 2020 (old repo layout).
+**Checked:** 86 tests pass (81 old + 5 new) with `PYTHONUTF8=0` and `1`; dev set 2 runs per approach, hold-out 2 runs each; one real analysis of the demo repo.

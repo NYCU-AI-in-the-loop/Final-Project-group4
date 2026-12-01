@@ -12,7 +12,9 @@ branch, open PR, or claimed issue) then marks what collides with you:
 - Below the board, each collision is listed with whom to talk to, followed by your files.
 
 For "#12", the files come from its branch or claim comment if it has one (no AI call); otherwise
-the AI predicts them from the issue. If #12 is not claimed yet, **Claim #12** lets you edit the file
+the AI predicts them from the issue. The AI picks likely files from the file list, then reads their
+code and keeps as "predicted" the ones the change will modify; the rest are listed as "worth
+checking" and do not count as collisions. If #12 is not claimed yet, **Claim #12** lets you edit the file
 list, see overlaps, and read the exact comment before it is posted to the issue (and you are
 assigned); other people's Impact Map then show it as a planned card. A free-text change is a
 private card that only you see. With nothing entered, the board just shows who works where.
@@ -32,6 +34,7 @@ uv venv && source .venv/bin/activate && uv pip install -r requirements.txt
 streamlit run app.py              # UI
 python -m impactmap.cli "Add password reset by email" [--repo URL_or_path] [--me login]   # CLI
 python -m pytest -q tests         # tests
+python -m evals.run_prompt_suite --label my-run   # prompt test suite (real model, see evals/README.md)
 ```
 
 Default repo: https://github.com/fastapi/full-stack-fastapi-template (Python backend + TS frontend,
@@ -54,7 +57,7 @@ the results page without an API key: the AI step returns a fixed sample, everyth
 ### Code
 
 - `impactmap/repo_scan.py`: git facts: files, recent authors, CODEOWNERS, unmerged branches, import graph (Python, JS/TS)
-- `impactmap/predictor.py`: AI step (OpenAI / Claude, JSON output), keyword fallback, input checks
+- `impactmap/predictor.py`: AI step (OpenAI / Claude, JSON output): pick files from paths, then a code check; keyword fallback, input checks
 - `impactmap/analyze.py`: combines both into a ranked report
 - `impactmap/github.py`: clone a GitHub URL and fetch open PR heads; read issues and claim comments,
   link branches to issues, post/update a claim comment
@@ -65,6 +68,7 @@ the results page without an API key: the AI step returns a fixed sample, everyth
 - `impactmap/safety.py`: keeps secrets out of what is sent to the AI (skips `.env`/key files, hides key-like strings)
 - `impactmap/model_picker.py` / `model_picker.js`: model dropdown with individually disabled options
 - `app.py` Streamlit UI, `impactmap/cli.py` CLI
+- `PROMPT_CARD.md`: what the AI step does, how it is prompted, how it fails; `CLAUDE.md`: rules for AI coding agents in this repo
 
 
 ### OpenAI / Claude selection
@@ -127,6 +131,12 @@ python -m impactmap.cli "Add password reset" --provider openai --model gpt-6-lun
 `IMPACTMAP_MOCK=1` disables the model selector and uses fixed sample predictions;
 it keeps Analyze enabled even without keys, hides missing-key notices, and makes no model API calls. Set it to `0` for real AI. Git/PR conflict analysis,
 CODEOWNERS, recent editors, dependencies, tables and graphs work with either provider.
+
+Each analysis makes two model calls. The first picks up to 15 files from the paths and docs.
+The second (code check) sends the code of those files, at most 8,000 characters each and 50,000 in
+total, after `impactmap/safety.py` has skipped secrets files and hidden key-like strings; the AI
+marks each file as one the change will modify or one worth checking. If the second call fails, the
+first answer is kept with a warning.
 
 Requests have a 60,000-character input ceiling, 4,096 output-token limit, 45-second
 SDK timeout and at most one SDK retry. Claude uses low adaptive reasoning; the default
