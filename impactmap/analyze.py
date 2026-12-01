@@ -102,7 +102,7 @@ def analyze(repo, description, me="", base=None, days=90, predictor=predict, prs
 
     for row in rows.values():
         row.owners = repo_scan.owners_for(rules, row.path)
-        row.recent = [(a, n) for a, n in authors[row.path].most_common() if a != me][:3]
+        row.recent = [(name, n) for (name, _), n in authors[row.path].most_common() if name != me][:3]
         row.branches = touching.get(row.path, [])
         if row.branches:
             row.risk = "high" if row.kind == "predicted" else "medium"

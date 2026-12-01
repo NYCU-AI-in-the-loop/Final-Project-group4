@@ -9,9 +9,10 @@ from impactmap.analyze import analyze, next_steps
 from impactmap.predictor import OffTopic, predict, predict_keywords
 
 
-def run(repo, *args, author="alice"):
-    env = {"GIT_AUTHOR_NAME": author, "GIT_AUTHOR_EMAIL": f"{author}@x", "GIT_COMMITTER_NAME": author,
-           "GIT_COMMITTER_EMAIL": f"{author}@x", "PATH": "/usr/bin:/bin:/opt/homebrew/bin"}
+def run(repo, *args, author="alice", email=None):
+    email = email or f"{author}@x"
+    env = {"GIT_AUTHOR_NAME": author, "GIT_AUTHOR_EMAIL": email, "GIT_COMMITTER_NAME": author,
+           "GIT_COMMITTER_EMAIL": email, "PATH": "/usr/bin:/bin:/opt/homebrew/bin"}
     subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, env=env)
 
 
@@ -54,7 +55,16 @@ def fake_client(payload):
 
 def test_in_flight_skips_merged_branches(repo):
     branches = repo_scan.in_flight_branches(repo, "main")
-    assert [(b.name, b.author, b.files) for b in branches] == [("bob-auth", "bob", ["api/auth.py"])]
+    assert [(b.name, b.author, b.files, b.email) for b in branches] == [("bob-auth", "bob", ["api/auth.py"], "bob@x")]
+
+
+def test_recent_authors_tell_people_apart_by_email(repo):
+    # Two people named Alex; one person who changed her name and the case of her email.
+    for name, email in [("Alex", "alex.a@x"), ("Alex", "alex.b@x"), ("Alice", "Alice.S@x"), ("Alice Smith", "alice.s@x")]:
+        write(repo, "api/auth.py", f"# {name} {email}\n")
+        run(repo, "commit", "-am", "edit", author=name, email=email)
+    assert repo_scan.recent_authors(repo)["api/auth.py"] == {
+        ("Alex", "alex.a@x"): 1, ("Alex", "alex.b@x"): 1, ("Alice Smith", "alice.s@x"): 2, ("alice", "alice@x"): 1}
 
 
 def test_import_graph_python_and_ts(repo):
