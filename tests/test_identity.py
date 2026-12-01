@@ -43,12 +43,16 @@ def test_suggestions_match_a_short_git_name_inside_the_login():
 
 def test_describe_says_what_is_hidden_right_now():
     assert describe("tiangolo", []) == (
-        "Hiding work by tiangolo: commits named tiangolo or from tiangolo's GitHub noreply email. "
+        "Hiding work by tiangolo: commits named tiangolo or from that login's GitHub noreply email. "
         "Pick your other emails under \"Also me\" in the results.")
     assert describe("tiangolo", ["tiangolo@gmail.com", "t@school.edu"]) == (
-        "Hiding work by tiangolo: commits named tiangolo or from tiangolo's GitHub noreply email, "
+        "Hiding work by tiangolo: commits named tiangolo or from that login's GitHub noreply email, "
         "and 2 picked emails: tiangolo@gmail.com, t@school.edu.")
     assert describe(" ", ["t@school.edu"]) == (
         "Hiding commits from 1 picked email: t@school.edu. Enter your GitHub login above to also hide "
         "your PRs and noreply commits.")
+    assert describe("tiangolo", [], hint=False) == (
+        "Hiding work by tiangolo: commits named tiangolo or from that login's GitHub noreply email.")
+    assert describe("t", ["t@x"], fmt=lambda s: f"`{s}`") == (
+        "Hiding work by `t`: commits named `t` or from that login's GitHub noreply email, and 1 picked email: `t@x`.")
     assert describe("", []) == "Nothing is hidden: enter your GitHub login above, or pick your emails under \"Also me\" in the results."

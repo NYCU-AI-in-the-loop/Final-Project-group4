@@ -49,14 +49,20 @@ def suggestions(authors, login):
     return sorted(result, key=lambda a: (not a[2], a[0].lower(), a[1]))
 
 
-def describe(login, emails):
-    """One plain sentence saying whose work is hidden right now, so a login typed but not yet applied shows."""
+def describe(login, emails, hint=True, fmt=str):
+    """One sentence saying whose work is hidden right now, so a login typed but not yet applied shows.
+
+    `hint`: point to the "Also me" list (left out right above it). `fmt` formats the login and
+    each email, e.g. as markdown code so the UI shows them literally.
+    """
     login = (login or "").strip()
     emails = [e.strip() for e in emails if e.strip()]
-    picked = f"{len(emails)} picked email{'s' if len(emails) != 1 else ''}: {', '.join(emails)}"
+    picked = f"{len(emails)} picked email{'s' if len(emails) != 1 else ''}: {', '.join(map(fmt, emails))}"
     if login:
-        auto = f"Hiding work by {login}: commits named {login} or from {login}'s GitHub noreply email"
-        return f"{auto}, and {picked}." if emails else f"{auto}. Pick your other emails under \"Also me\" in the results."
+        auto = f"Hiding work by {fmt(login)}: commits named {fmt(login)} or from that login's GitHub noreply email"
+        if emails:
+            return f"{auto}, and {picked}."
+        return f"{auto}." + (' Pick your other emails under "Also me" in the results.' if hint else "")
     if emails:
         return f"Hiding commits from {picked}. Enter your GitHub login above to also hide your PRs and noreply commits."
-    return "Nothing is hidden: enter your GitHub login above, or pick your emails under \"Also me\" in the results."
+    return 'Nothing is hidden: enter your GitHub login above, or pick your emails under "Also me" in the results.'

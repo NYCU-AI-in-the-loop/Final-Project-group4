@@ -275,7 +275,7 @@ def test_ui_also_me_hides_my_emails_without_a_new_analysis(monkeypatch, people):
     app.text_input[1].input('alice')                     # Your GitHub login
     app.text_input[2].input('main')                      # base branch
     app.run()
-    assert any(c.value.startswith('Hiding work by alice') for c in app.caption)   # shown before analysing
+    assert any(c.value.startswith('Hiding work by `alice`') for c in app.caption)   # shown before analysing
     app.text_area[0].input('Add password reset to login')
     app.button[0].click().run()
     assert not app.exception
@@ -285,11 +285,11 @@ def test_ui_also_me_hides_my_emails_without_a_new_analysis(monkeypatch, people):
     def in_effect():
         return next(c.value for c in app.caption if 'Hiding' in c.value or 'Nothing is hidden' in c.value)
     picker = app.multiselect[0]
-    assert in_effect().startswith('Hiding work by alice')
+    assert in_effect().startswith('Hiding work by `alice`')
     assert picker.options[0] == 'Alice Smith <alice@gmail.com> · maybe you'
     assert 'Alice Smith' in table() and 'alice-local' in table()
     picker.select('alice@gmail.com').run()
     assert not app.exception
     assert 'Alice Smith' not in table() and 'alice-local' not in table()
-    assert 'alice@gmail\\.com' in in_effect()            # markdown-escaped
+    assert '`alice@gmail.com`' in in_effect()            # as code: no mailto link
     assert len(calls) == 1                               # no new analysis

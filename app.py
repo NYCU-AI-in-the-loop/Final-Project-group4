@@ -51,6 +51,11 @@ def md_text(text):
     return re.sub(r"([\\`*_{}\[\]()#+\-.!|<>~])", r"\\\1", text)
 
 
+def md_code(text):
+    """User-typed text as inline code: shown literally, and an email does not become a mailto link."""
+    return f"`{text.replace('`', '')}`"
+
+
 @st.cache_data(ttl=3600, show_spinner=False)
 def my_login():
     return github.current_login()
@@ -175,7 +180,7 @@ with st.expander("Repository and settings", expanded=True):
         base = col_base.text_input("Base branch", value=repo_scan.default_base(repo))
         days = col_days.number_input("Recent-author window (days)", 7, 365, 90)
         # What is in effect now, next to the login: one typed but not applied with Enter shows the old one.
-        st.caption(md_text(identity.describe(me, also_me)))
+        st.caption(identity.describe(me, also_me, fmt=md_code))
 if repo_error:
     st.error(f"Could not open repository: {repo_error}. Change it under \"Repository and settings\".")
     st.stop()
@@ -419,9 +424,10 @@ def also_me_picker():
     label = {email: f"{name} <{email}>" + (" · maybe you" if maybe else "") for name, email, maybe in options}
     picked = [e for e in st.session_state.get("also_me", []) if e not in label]   # typed in, not in git
     # What is in effect now: a login typed but not applied with Enter still shows the old one here.
-    st.caption(md_text(identity.describe(me, also_me)))
+    st.caption(identity.describe(me, also_me, hint=False, fmt=md_code))
     st.multiselect("Also me: hide these commit emails from the warnings", list(label) + picked, key="also_me",
                    format_func=lambda e: label.get(e, e), accept_new_options=True,
+                   select_all=False,    # "select all" would hide every teammate
                    placeholder="Pick or type an email",
                    help="Git commits record a name and an email, not a GitHub login. Commits whose author "
                         "name is your login, or that use your GitHub noreply email, are hidden already; "
