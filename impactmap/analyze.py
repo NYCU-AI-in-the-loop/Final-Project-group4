@@ -35,6 +35,26 @@ class Report:
     context_skipped: list = field(default_factory=list)  # repo docs left out (size limit)
     code_files: list = field(default_factory=list)       # files whose code the AI read (code check)
 
+    @property
+    def empty(self):
+        """No file was predicted: an unfinished analysis, not a map showing "no impact"."""
+        return not self.rows
+
+
+def next_steps(report):
+    """What the user can do when the analysis found no files (shown by the UI and the CLI)."""
+    if report.source == "keyword":
+        steps = ["Keyword matching (not AI) only finds files whose path contains a word from the "
+                 "description, e.g. \"auth\" or \"login\". Reword the change with words used in file "
+                 "or folder names.",
+                 "Add an API key (OPENAI_API_KEY or ANTHROPIC_API_KEY in .env) so the AI can pick "
+                 "files from the docs and code instead of path names."]
+    else:
+        steps = ["Describe the change in more detail: which feature, page or endpoint it touches."]
+    steps.append("Check that the repository is the one this change belongs to, or try the default "
+                 "demo repository.")
+    return steps
+
 
 def analyze(repo, description, me="", base=None, days=90, predictor=predict, prs=(), provider=None, model=None):
     """`prs`: open PRs from github.prepare(); their refs are named pr/<number>."""

@@ -236,3 +236,14 @@ Checked: 49 tests pass; headless AppTest in mock mode: submitting the form rende
 
 **Kept / changed:** kept the code check. Dropped the file cards (PR3) and the tiers prompt after measuring them; the larger-model run was not done. Removed two hold-out commits from 2020 (old repo layout).
 **Checked:** 86 tests pass (81 old + 5 new) with `PYTHONUTF8=0` and `1`; dev set 2 runs per approach, hold-out 2 runs each; one real analysis of the demo repo.
+
+---
+
+## 2026-12-01 — Empty result state for keyword fallback `bug fix`
+
+**Who:** vv-chang · **Tool / model:** Claude Code, Claude Opus 5.5 · branch `fix/19-keyword-empty-result` · **Related:** issue #19
+
+1. "二個issue要開二個分支處理，先處理#19" → `Report.empty` and `next_steps()` in `analyze.py`; the UI shows an error with next steps instead of an empty table and "Nobody else is working on these files"; the CLI prints a NO RESULT block; README explains what keyword matching can and cannot find; PROMPT_CARD.md "Weak fallback" row updated.
+
+**Kept / changed:** kept the AI's version after reading every changed line; PROMPT_CARD.md row added after asking which docs were missed.
+**Checked:** 91 tests pass (89 old + 2 new); CLI without API keys on "Add password reset by email" prints the no-result state.

@@ -5,8 +5,8 @@ from types import SimpleNamespace
 import pytest
 
 from impactmap import repo_scan
-from impactmap.analyze import analyze
-from impactmap.predictor import OffTopic, predict
+from impactmap.analyze import analyze, next_steps
+from impactmap.predictor import OffTopic, predict, predict_keywords
 
 
 def run(repo, *args, author="alice"):
@@ -93,6 +93,24 @@ def test_llm_failure_falls_back_to_keywords(repo):
     assert result.source == "keyword"
     assert result.files[0].path == "api/auth.py"
     assert "unavailable" in result.warnings[0]
+
+
+def test_keyword_fallback_without_matches_is_an_empty_result(repo):
+    """Issue #19: no matching path must give a no-result state with next steps, not an empty map."""
+    def keywords_only(description, files, **kw):
+        return predict_keywords(description, files)
+    report = analyze(repo, "Add password reset by email", predictor=keywords_only)
+    assert report.source == "keyword"
+    assert report.empty
+    assert "No file paths matched" in report.warnings[-1]
+    steps = next_steps(report)
+    assert any("API key" in s for s in steps) and any("file or folder names" in s for s in steps)
+
+
+def test_report_with_files_is_not_empty(repo):
+    def keywords_only(description, files, **kw):
+        return predict_keywords(description, files)
+    assert not analyze(repo, "change the auth login flow", predictor=keywords_only).empty
 
 
 def test_bad_input():
