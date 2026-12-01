@@ -136,6 +136,58 @@ up to 50,000 characters of code, filtered by `safety.read_for_llm`).
   (in R7 the AI named `signup.tsx`, which that commit created), but the UI calls them invented.
   Better: show them as "new files this change may create".
 
+## Multi-repo evaluation (v2, 2026-12-01)
+
+Answers the limits below that could be tested: one repository, descriptions written after the
+change, and a model that may know the repository. Cases: `evals/cases_v2/`, picked by
+`evals/select_cases.py` with a rule fixed before any model run (in each case file). Nothing was
+tuned on these cases.
+
+| Repository | Language | Cases | Description | Why |
+|---|---|---|---|---|
+| benbjohnson/litestream | Go | 10 | linked issue (10) | PRs merged 2026-07 to 11, after the models' training data |
+| ClementTsang/bottom | Rust | 10 | linked issue (10) | same |
+| our repository | Python | 9 | PR (8), issue (1) | created 2026-09; every eligible PR |
+| fastapi/full-stack-fastapi-template | Python + TS | 9 | PR (8), issue (1) | PRs merged before 2026-07: the model may have seen them; 4 were hold-out cases |
+
+An issue is written before the code, so it is the closest to what a user types. Nine of the 29 new
+cases name an answer file in their description (`names_truth`).
+
+```bash
+python -m evals.select_cases benbjohnson/litestream L                      # writes evals/cases_v2/
+python -m evals.run_prompt_suite --provider claude --cases cases_v2/benbjohnson__litestream.json --label NAME
+python -m evals.run_prompt_suite --provider claude --model claude-opus-5-5 --cases cases_v2/... --label NAME
+```
+
+Results, two runs each (`evals/results/v2-<repo>-<model>-<config>-run<n>`). New repositories =
+litestream + bottom + ours, 29 cases x 2 runs. Precision and recall count `edit` files.
+
+| Setup | Set | Precision | Recall | Recall incl. check | Replays passed | Time | Cost per analysis |
+|---|---|---|---|---|---|---|---|
+| Haiku, paths only (v5) | new repositories | 0.30 | 0.71 | 0.71 | 37/58 | 3 s | ~$0.001 |
+| Haiku + code check (current) | new repositories | **0.57** | 0.59 | 0.72 | 27/58 | 6 s | ~$0.003 |
+| Opus 5.5 + code check | new repositories | 0.54 | **0.77** | **0.83** | **40/58** | 8 s | ~$0.11 |
+| Haiku, paths only | fastapi (maybe seen) | 0.40 | 0.95 | 0.95 | 18/18 | 3 s | |
+| Haiku + code check | fastapi (maybe seen) | 0.83 | 0.90 | 0.94 | 16/18 | 7 s | |
+| Opus 5.5 + code check | fastapi (maybe seen) | 0.77 | 0.96 | 0.97 | 18/18 | 7 s | |
+
+Recall with the code check, new repositories, by description: issue 0.49 (Haiku) and 0.72 (Opus),
+PR 0.85 and 0.93. Per repository (code check, precision / recall): litestream 0.64 / 0.52 (Haiku),
+0.70 / 0.73 (Opus); bottom 0.48 / 0.46, 0.47 / 0.72; ours 0.59 / 0.81, 0.43 / 0.88 (Opus marks
+docs the PR also changed: lenient precision 0.87). The two runs of each setup differ by 0.04 or less
+pooled; one repository's 10 cases are too few to rank setups on their own.
+
+What this shows:
+
+- **On repositories the model has not seen, no setup reaches 0.6 for both precision and recall.**
+  The hold-out result (0.80 / 0.81) came from PR descriptions of a repository the model may know.
+- **Descriptions written before the code are much harder.** With issue text, Haiku's code check
+  marks right files as "check": recall 0.49, though 0.64 of them are still shown.
+- **Opus 5.5 raises recall (0.59 → 0.77), not precision**, at about 40x the cost per analysis.
+  The default model is unchanged; the team decides (DECISIONS.md 2026-12-01).
+- fastapi scores highest in every setup. That fits the model having seen it, but its cases also
+  differ in description source and kind of app, so this does not prove recall from memory.
+
 ## Limits of this evaluation
 
 How a replay works: check out the commit before a merged PR, give the AI that version's file
@@ -143,13 +195,15 @@ list and docs (and, for the code check, that version's code) plus the PR's descr
 compare its answer with the files the PR modified. What this cannot show:
 
 - **Descriptions written after the fact.** A PR body says what was done, so it is usually more
-  specific than a plan written before coding. The hold-out set may be easier than real use.
+  specific than a plan written before coding. v2 confirms it: issue text gives much lower recall.
 - **The model may know this repository.** fastapi/full-stack-fastapi-template is popular and
   public, so its history may be in the model's training data: a right answer may be recalled
-  rather than inferred. A private or little-known repository would rule this out; not tested.
+  rather than inferred. v2 adds repositories with PRs newer than the models' training data.
 - **One right answer.** The commit's files are one way to make the change. A file the AI adds
   that should also change (often a test) counts as wrong, and new files never count.
-- **Small samples.** 10 development and 8 hold-out replays, one repository (Python + TypeScript),
-  two runs per approach; one run of the same prompt can differ by 2 cases out of 22.
+- **Small samples.** 10 development and 8 hold-out replays on one repository; v2 adds 38 replays
+  on four repositories, still 9–10 per repository and two runs per setup.
 - **The hold-out set is used up.** It picked v6b; a later change needs new unseen cases.
-- Not covered: OpenAI models, other repositories and languages, users' own descriptions.
+- Not covered: OpenAI models, JavaScript/Java and large repositories (over about 1,000 files the
+  file list may not fit), users' own descriptions, and whether a warning prevents a real conflict
+  (two PRs open at once on the same files).

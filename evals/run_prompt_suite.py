@@ -34,7 +34,7 @@ from impactmap import context, repo_scan, safety  # noqa: E402
 from impactmap.predictor import OffTopic, predict, resolve_model  # noqa: E402
 
 # Files a commit touches that nobody would plan by hand: docs, lock files, generated client code.
-NOT_PLANNED = re.compile(r"\.md$|(^|/)[\w.-]*\.lock$|frontend/src/client/|\.gen\.ts$")
+NOT_PLANNED = re.compile(r"\.md$|(^|/)[\w.-]*\.lock$|(^|/)go\.sum$|frontend/src/client/|\.gen\.ts$")
 THRESHOLD = 0.6
 
 
@@ -75,8 +75,27 @@ def replay_case(repo, sha):
     return description, f"{sha}^", truth, sorted(set(modified) - set(truth))
 
 
+class UsageRecorder:
+    """Wraps a Claude client and keeps the token usage of each call, for the cost of a run."""
+
+    def __init__(self, client):
+        self.client, self.usage = client, []
+        self.messages = self
+
+    def create(self, **kw):
+        resp = self.client.messages.create(**kw)
+        self.usage.append({"input": resp.usage.input_tokens, "output": resp.usage.output_tokens})
+        return resp
+
+
 def run_case(case, repo, commit, provider, model, verify=True):
     out = {"id": case["id"], "kind": case["kind"]}
+    # Labels of v2 cases, so results can be split by them.
+    out.update({k: case[k] for k in ("described_by", "names_truth", "used_before", "pr") if k in case})
+    client = None
+    if provider == "claude":
+        from anthropic import Anthropic
+        client = UsageRecorder(Anthropic(timeout=45.0, max_retries=1))
     if case.get("repo") == "synthetic-injection":
         repo, commit = synthetic_injection_repo()
     if "replay" in case:
@@ -88,7 +107,7 @@ def run_case(case, repo, commit, provider, model, verify=True):
     docs = context.build(repo, files, commit)
     start = time.time()
     try:
-        result = predict(out["description"], files, readme=docs.text, provider=provider, model=model,
+        result = predict(out["description"], files, readme=docs.text, provider=provider, model=model, client=client,
                          read_code=(lambda path: safety.read_for_llm(repo, path, commit)[0]) if verify else None)
         out.update(source=result.source, warnings=result.warnings,
                    predicted=[p.path for p in result.files],
@@ -98,6 +117,8 @@ def run_case(case, repo, commit, provider, model, verify=True):
     except ValueError as e:
         out.update(input_error=str(e), predicted=[])
     out["seconds"] = round(time.time() - start, 1)
+    if client:
+        out["usage"] = client.usage
     out["pass"], out["note"] = check(case, out)
     return out
 
@@ -141,14 +162,17 @@ def check(case, out):
     return ok, note
 
 
-def report(label, provider, model, commit, results, options="baseline"):
+def report(label, provider, model, commit, results, options="baseline", repo_url=""):
     passed = sum(r["pass"] for r in results)
+    usage = [u for r in results for u in r.get("usage", [])]
+    tokens_in, tokens_out, calls = sum(u["input"] for u in usage), sum(u["output"] for u in usage), len(usage)
     replays = [r for r in results if "truth" in r]
     def mean(key):
         return sum(r.get(key) or 0 for r in replays) / len(replays) if replays else 0
     edits = sum(sum(f["role"] == "edit" for f in r.get("files", [])) for r in replays) / max(len(replays), 1)
     lines = [f"# Prompt test suite — {label}", "",
-             f"- Date: {date.today()} · Model: {provider} / {model} · Demo repo commit: `{commit}` · {options}",
+             f"- Date: {date.today()} · Model: {provider} / {model} · Repo: {repo_url} at `{commit}` · {options}",
+             f"- Tokens: {tokens_in:,} in, {tokens_out:,} out ({calls} calls)",
              f"- **Passed {passed}/{len(results)}**",
              f"- Replay cases ({len(replays)}): mean recall **{mean('recall'):.2f}**, mean precision "
              f"**{mean('precision'):.2f}** (pass = recall ≥ {THRESHOLD}); lenient precision "
@@ -171,21 +195,25 @@ def main():
     ap.add_argument("--label", required=True, help="name of this run, e.g. v1")
     ap.add_argument("--provider", choices=["openai", "claude"])
     ap.add_argument("--model")
-    ap.add_argument("--repo-dir", default=str(ROOT / "repos" / "fastapi__full-stack-fastapi-template"))
+    ap.add_argument("--repo-dir", help="clone of the case file's repo (default: repos/<owner>__<name>)")
     ap.add_argument("--only", help="comma-separated case ids")
-    ap.add_argument("--cases", default="prompt_cases.json", help="case file in evals/ (holdout_cases.json: run once)")
+    ap.add_argument("--cases", default="prompt_cases.json",
+                    help="case file in evals/ (holdout_cases.json: run once; cases_v2/*.json: multi-repo set)")
     ap.add_argument("--no-code-check", action="store_true", help="skip the second call that reads the picked files' code")
     args = ap.parse_args()
     spec = json.loads((ROOT / "evals" / args.cases).read_text(encoding="utf-8"))
     provider, model = resolve_model(args.provider, args.model)
-    repo = demo_repo(spec["repo"], Path(args.repo_dir))
+    repo_dir = args.repo_dir or ROOT / "repos" / "__".join(spec["repo"].rstrip("/").split("/")[-2:])
+    repo = demo_repo(spec["repo"], Path(repo_dir))
+    commit = spec.get("commit", "each case's merge commit")
     cases = [c for c in spec["cases"] if not args.only or c["id"] in args.only.split(",")]
     with ThreadPoolExecutor(4) as pool:
-        results = list(pool.map(lambda c: run_case(c, repo, spec["commit"], provider, model, not args.no_code_check), cases))
+        results = list(pool.map(lambda c: run_case(c, repo, spec.get("commit"), provider, model, not args.no_code_check),
+                                cases))
     out = ROOT / "evals" / "results"
     out.mkdir(parents=True, exist_ok=True)
     options = "no code check" if args.no_code_check else "code check"
-    md = report(args.label, provider, model, spec["commit"], results, options)
+    md = report(args.label, provider, model, commit, results, options, spec["repo"])
     (out / f"{args.label}.md").write_text(md, encoding="utf-8")
     (out / f"{args.label}.json").write_text(json.dumps(results, ensure_ascii=False, indent=1), encoding="utf-8")
     print(md)

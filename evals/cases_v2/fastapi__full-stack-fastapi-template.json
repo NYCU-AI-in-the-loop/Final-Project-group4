@@ -1,0 +1,123 @@
+{
+ "repo": "https://github.com/fastapi/full-stack-fastapi-template",
+ "note": "Pick replay cases for the multi-repo evaluation (v2) and write evals/cases_v2/<owner>__<name>.json.\n\n    python -m evals.select_cases benbjohnson/litestream L\n    python -m evals.select_cases NYCU-AI-in-the-loop/Final-Project-group4 O --all\n    python -m evals.select_cases fastapi/full-stack-fastapi-template F --before 2026-07-01\n\nRule, fixed before any model run (2026-11-30):\n- PRs merged 2026-07-01 .. 2026-11-29 into the default branch (after the models' training data;\n  --all: every merged PR, for our own repository, created 2026-09).\n- Skipped: bot authors, reverts, releases and dependency bumps; PRs that change only tests, CI or\n  docs; PRs whose merge commit does not hold the whole PR (rebase merges).\n- Expected answer: existing files the PR modified (git status M), without docs, lock files\n  (incl. go.sum) and generated client code; at least one file, at most 20.\n- Prediction runs on the merge commit's first parent (main just before the merge).\n- Description: if the PR closes exactly one issue, that issue's title + cleaned body (written before\n  the code); otherwise the PR title + cleaned body. At least 120 characters (an issue that is too\n  short falls back to the PR), cut at 3,000.\n- `names_truth`: the description names an answer file (path or file name). Kept, reported apart.\n- Strata by answer files: 1 x2, 2-3 x3, 4-6 x3, 7-20 x2; newest first, issue-described PRs first\n  within a stratum. --all keeps every eligible PR.\n- Gitmoji titles for tests, config, dependencies, moves, CI and typos are skipped (same as the\n  hold-out rule).\n- --before (fastapi only, added 2026-12-01 after its window gave 3 PRs, two already in the hold-out\n  set): PRs merged before that date instead, so the model may have seen them (a memory check).\n  Development and hold-out commits may be picked; `used_before` says which set they were in.",
+ "cases": [
+  {
+   "id": "F1",
+   "kind": "replay (1 files, issue)",
+   "pr": 443,
+   "replay": "7705fe89df",
+   "merged": "2023-11-15",
+   "stratum": "1",
+   "answer_files": 1,
+   "described_by": "issue",
+   "names_truth": false,
+   "used_before": null,
+   "description": "Celery worker not starting\n\nThe docker container for the celery worker is not starting.\nThis is the log:\n```\nINFO:__main__:Initializing service\nINFO:__main__:Starting call to '__main__.init', this is the 1st time calling it.\nINFO:__main__:Service finished initializing\nYou are using `-A` as an option of the worker sub-command:\ncelery worker -A celeryapp <...>\nThe support for this usage was removed in Celery 5.0. Instead you should use `-A` as a global option:\ncelery -A celeryapp worker <...>\nUsage: celery worker [OPTIONS]\nTry 'celery worker --help' for help.\nError: No such option: -A\n```"
+  },
+  {
+   "id": "F2",
+   "kind": "replay (1 files, pr)",
+   "pr": 1440,
+   "replay": "352cded1cf",
+   "merged": "2026-01-22",
+   "stratum": "1",
+   "answer_files": 1,
+   "described_by": "pr",
+   "names_truth": false,
+   "used_before": null,
+   "description": "♻️ Simplify reset password logic by removing duplicate code\n\n### Description\nThis pull request refactors the `reset_password` API endpoint to delegate password hashing and database update logic to the existing `crud.update_user` method.\nThe original implementation in `reset_password` contained redundant code that is already handled in `crud.py`, resulting in unnecessary duplication.\nThis refactor aims to keep the password update process and database queries in one place (`crud.py`), making it easier to manage and update if needed."
+  },
+  {
+   "id": "F3",
+   "kind": "replay (2 files, pr)",
+   "pr": 1543,
+   "replay": "9fe3a4d221",
+   "merged": "2026-01-22",
+   "stratum": "2-3",
+   "answer_files": 2,
+   "described_by": "pr",
+   "names_truth": true,
+   "used_before": "hold-out",
+   "description": "🐛Update `items.py` to return status code `403` in case of insufficient permissions\n\nChange error 400 to error 403 when not enough permissions when requesting items. I think it is better a 403 than a 400 (bad request)."
+  },
+  {
+   "id": "F4",
+   "kind": "replay (2 files, pr)",
+   "pr": 1396,
+   "replay": "4cab9e972f",
+   "merged": "2026-01-22",
+   "stratum": "2-3",
+   "answer_files": 2,
+   "described_by": "pr",
+   "names_truth": false,
+   "used_before": "hold-out",
+   "description": "🐛 Handle non-existing user IDs in `read_user_by_id`\n\nFix an issue where `read_user_by_id` would fail to return if the requested user ID did not exist.\n* Return `404 - Not Found` when ID does not exist.\n* Request without sufficient permission will always result in `403 - Unauthorized`.\n* Add tests to test requesting non-existing user IDs as superuser and normal user."
+  },
+  {
+   "id": "F5",
+   "kind": "replay (2 files, pr)",
+   "pr": 1434,
+   "replay": "953e9e5416",
+   "merged": "2024-11-27",
+   "stratum": "2-3",
+   "answer_files": 2,
+   "described_by": "pr",
+   "names_truth": false,
+   "used_before": "hold-out",
+   "description": "♻️ Remove modify id script in favor of openapi-ts config\n\nThis PR removes the modify-id script; this is now handled by a custom config for `openapi-ts`.\nThe behaviour is slightly different, as we are now only renaming the methods and not the types, which is better in cases where we have operations with the same name; see #1429's `create_user` for an example :)"
+  },
+  {
+   "id": "F6",
+   "kind": "replay (4 files, pr)",
+   "pr": 1152,
+   "replay": "dcebccadba",
+   "merged": "2024-04-05",
+   "stratum": "4-6",
+   "answer_files": 4,
+   "described_by": "pr",
+   "names_truth": false,
+   "used_before": null,
+   "description": "🚨 Enable `ARG001` to prevent unused arguments\n\nI noticed in some places we have unused arguments (especially `db` in tests). I've\nadded the `ARG001` rule to prevent that 😊"
+  },
+  {
+   "id": "F7",
+   "kind": "replay (4 files, pr)",
+   "pr": 333,
+   "replay": "5ad33845c9",
+   "merged": "2024-03-12",
+   "stratum": "4-6",
+   "answer_files": 4,
+   "described_by": "pr",
+   "names_truth": false,
+   "used_before": null,
+   "description": "✨ Add support for setting `POSTGRES_PORT`\n\nIn some unusual setups (cloud managed databases, yay!) the default port is not used for the postgres database.\nThis fixes a bug in the alembic template, to properly include the content of POSTGRES_PORT in the PostgresDSN"
+  },
+  {
+   "id": "F8",
+   "kind": "replay (15 files, pr)",
+   "pr": 2260,
+   "replay": "baa742be6b",
+   "merged": "2026-05-17",
+   "stratum": "7-20",
+   "answer_files": 15,
+   "described_by": "pr",
+   "names_truth": true,
+   "used_before": null,
+   "description": "🔒️ Add zizmor and fix audit findings\n\nChanges applied:\n* Setup daily interval and 7 days cooldown period for Dependabot\n* Added `pre-commit` package ecosystem to Dependabot config\n* Ignored `dangerous-triggers` rule for `pull_request_target` and `workflow_run` (checked that they are used in a safe way)\n* Specified minimal permissions on workflow level, moved permissions to the job level\n* Ignored `secrets-outside-env` rule as using the environments would require approval for each run (and without required approvals it wouldn't make sense)\n* **Specified `environment` for `deploy-staging.yml` and `deploy-production.yml` workflows to protect secrets, updated deployment docs**\n* Added `persist-credentials: false` for `actions/checkout` when persisting is not needed by other steps\n* Specified version of uv to install for `astral-sh/setup-uv` (Note that Dependabot will not upgrade it, but Renovate can do it)\n* Specified run condition in latest-changes to make it clear that it only runs for merged PRs\n* Replaced `uvx prek` command with `uv run prek` - `uvx` uses latest version (unpinned), it's better to use locked version\n* Added zizmor pre-commit hook\n* Added zizmor workflow to check on push to `master` (`pre-commit` hook will only work if workflow files updated by PR)\n* Added timeouts for jobs (except `deploy-**` jobs as they are not being run or our repo and should probably be adjusted in real project repos) -  multiplied average time by 2-3, and set 5 minutes for short (less than 1 minute) tasks\n---\nAdded smokeshow and zizmor dependencies to root level project as I think they should be there.\nI think we should also move `prek` there and maybe other dev dependencies"
+  },
+  {
+   "id": "F9",
+   "kind": "replay (7 files, pr)",
+   "pr": 1344,
+   "replay": "79d240f5b7",
+   "merged": "2024-09-19",
+   "stratum": "7-20",
+   "answer_files": 7,
+   "described_by": "pr",
+   "names_truth": false,
+   "used_before": "hold-out",
+   "description": "♻️ Simplify domains with `api.example.com` for API and `dashboard.example.com` for frontend, improve local development with `localhost`\n\nSimplify local development with the same ports as local reloading servers, this way it's easier to swap the Docker frontend for the local frontend and the Docker server for a local `fastapi dev` server or similar.\nHaving separated domains also opens the possibilities for deploying things even on different servers."
+  }
+ ]
+}

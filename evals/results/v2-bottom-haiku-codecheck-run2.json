@@ -1,0 +1,1063 @@
+[
+ {
+  "id": "B1",
+  "kind": "replay (1 files, issue)",
+  "described_by": "issue",
+  "names_truth": false,
+  "pr": 2296,
+  "truth": [
+   "src/widgets/cpu_graph.rs"
+  ],
+  "excluded": [
+   "CHANGELOG.md"
+  ],
+  "description": "Occasional unhelpful truncation with ellipsis in narrow widgets\n\nIn certain situations when a widget has an internal column with numbers containing a variable amounts of digits, when the widget is configured to be narrow enough the usage values get truncated in an unhelpful manner.\nFor example in the CPU Use widget, if an use percentage hits 100% and the widget is too narrow, the value gets truncated as `10…` instead of moving one column left (even though there would be space for it) or dropping the percent sign.\nThis is such a minor thing that i feel a bit bad even writing a report about it, but i don't have time to look at fixing this myself right now.",
+  "source": "ai",
+  "warnings": [],
+  "predicted": [
+   "src/canvas/components/data_table/column.rs",
+   "src/canvas/components/data_table/draw.rs",
+   "src/canvas/widgets/cpu_basic.rs",
+   "src/canvas/components/data_table/data_type.rs",
+   "src/canvas/components/data_table/state.rs",
+   "src/canvas/components/data_table/styling.rs",
+   "src/canvas/components/data_table/props.rs",
+   "src/canvas/widgets/cpu_graph.rs",
+   "src/canvas/widgets/process_table.rs",
+   "src/canvas/widgets/disk_table.rs"
+  ],
+  "files": [
+   {
+    "path": "src/canvas/components/data_table/column.rs",
+    "role": "edit",
+    "confidence": 0.6
+   },
+   {
+    "path": "src/canvas/components/data_table/draw.rs",
+    "role": "edit",
+    "confidence": 0.55
+   },
+   {
+    "path": "src/canvas/widgets/cpu_basic.rs",
+    "role": "check",
+    "confidence": 0.3
+   },
+   {
+    "path": "src/canvas/components/data_table/data_type.rs",
+    "role": "check",
+    "confidence": 0.3
+   },
+   {
+    "path": "src/canvas/components/data_table/state.rs",
+    "role": "check",
+    "confidence": 0.08
+   },
+   {
+    "path": "src/canvas/components/data_table/styling.rs",
+    "role": "check",
+    "confidence": 0.03
+   },
+   {
+    "path": "src/canvas/components/data_table/props.rs",
+    "role": "check",
+    "confidence": 0.05
+   },
+   {
+    "path": "src/canvas/widgets/cpu_graph.rs",
+    "role": "check",
+    "confidence": 0.12
+   },
+   {
+    "path": "src/canvas/widgets/process_table.rs",
+    "role": "check",
+    "confidence": 0.06
+   },
+   {
+    "path": "src/canvas/widgets/disk_table.rs",
+    "role": "check",
+    "confidence": 0.05
+   }
+  ],
+  "seconds": 7.0,
+  "usage": [
+   {
+    "input": 10046,
+    "output": 662
+   },
+   {
+    "input": 12611,
+    "output": 752
+   }
+  ],
+  "recall": 0.0,
+  "precision": 0.0,
+  "recall_all": 0.0,
+  "precision_lenient": 0.0,
+  "pass": false,
+  "note": "recall 0.0, precision 0.0"
+ },
+ {
+  "id": "B2",
+  "kind": "replay (1 files, issue)",
+  "described_by": "issue",
+  "names_truth": false,
+  "pr": 2290,
+  "truth": [
+   ".github/workflows/build_releases.yml"
+  ],
+  "excluded": [],
+  "description": "Release a Windows ARM64 GNU-family (gnullvm) build\n\n### Describe the issue\nWindows x86_64 releases ship both the GNU and MSVC builds, while Windows ARM64 ships only MSVC (added in #1795), no GNU.\nRust has no aarch64-pc-windows-gnu target. aarch64-pc-windows-gnullvm is the GNU-family equivalent for ARM64.\nIt builds natively on the windows-11-arm runner, using the MSYS2 clang toolchain as the linker. It's linked with +crt-static, so the zip doesn't need MSYS2's libunwind.dll and runs on a plain Windows machine. It sits next to the existing Windows ARM64 MSVC build in the unsupported targets section, and goes through the same signing step.\nI have a branch with this change: https://github.com/meop/bottom/tree/ci/windows-arm64-gnullvm. It passes the release build in my fork, plus a check that the binary runs with MSYS2 off the PATH: https://github.com/meop/bottom/actions/runs/40633481558. I'll open a PR with it.\nI used an AI assistant to help prepare and test this.\n### What operating system and version are you using?\nWindows 11\n### What architecture are you using?\narm64\n### What version of bottom are you running?\n0.14.9",
+  "source": "ai",
+  "warnings": [],
+  "predicted": [
+   ".github/workflows/build_releases.yml",
+   "CHANGELOG.md",
+   "docs/content/support/unofficial.md",
+   "docs/content/contribution/development/build_process.md",
+   ".github/workflows/ci.yml",
+   ".github/workflows/deployment.yml",
+   ".github/workflows/nightly.yml",
+   ".github/actions/test-bsd-target/action.yml",
+   "README.md",
+   "docs/content/support/official.md",
+   ".github/ci/release_notes.md"
+  ],
+  "files": [
+   {
+    "path": ".github/workflows/build_releases.yml",
+    "role": "edit",
+    "confidence": 0.9
+   },
+   {
+    "path": "CHANGELOG.md",
+    "role": "edit",
+    "confidence": 0.4
+   },
+   {
+    "path": "docs/content/support/unofficial.md",
+    "role": "check",
+    "confidence": 0.25
+   },
+   {
+    "path": "docs/content/contribution/development/build_process.md",
+    "role": "check",
+    "confidence": 0.2
+   },
+   {
+    "path": ".github/workflows/ci.yml",
+    "role": "check",
+    "confidence": 0.15
+   },
+   {
+    "path": ".github/workflows/deployment.yml",
+    "role": "check",
+    "confidence": 0.1
+   },
+   {
+    "path": ".github/workflows/nightly.yml",
+    "role": "check",
+    "confidence": 0.1
+   },
+   {
+    "path": ".github/actions/test-bsd-target/action.yml",
+    "role": "check",
+    "confidence": 0.03
+   },
+   {
+    "path": "README.md",
+    "role": "check",
+    "confidence": 0.1
+   },
+   {
+    "path": "docs/content/support/official.md",
+    "role": "check",
+    "confidence": 0.05
+   },
+   {
+    "path": ".github/ci/release_notes.md",
+    "role": "check",
+    "confidence": 0.03
+   }
+  ],
+  "seconds": 9.0,
+  "usage": [
+   {
+    "input": 10233,
+    "output": 730
+   },
+   {
+    "input": 16770,
+    "output": 1091
+   }
+  ],
+  "recall": 1.0,
+  "precision": 0.5,
+  "recall_all": 1.0,
+  "precision_lenient": 0.5,
+  "pass": true,
+  "note": "recall 1.0, precision 0.5"
+ },
+ {
+  "id": "B3",
+  "kind": "replay (2 files, issue)",
+  "described_by": "issue",
+  "names_truth": true,
+  "pr": 2298,
+  "truth": [
+   "src/canvas/components/data_table/draw.rs",
+   "src/canvas/components/data_table/sortable.rs"
+  ],
+  "excluded": [
+   "CHANGELOG.md"
+  ],
+  "description": "Grouped mode shows the wrong columns when a hidden column isn't last\n\n0.15.0 on mac. if i have [processes] columns = pid cpu% state command --  and hit tab, grouped mode hides state like its suppose to, but the table still shows a State colunm and just drops Command at the end.\nHappens with the defualt columns too since user and state are before time and priorty.\nPretty sure its cause calculate_column_widths skips the hidden columns, while draw.rs, build_header and the header click stuff (get_range > set_sort_index) just pairs all the columns with those widths so everything after a hidden col gets shifted over by one.\nFiltering out hidden cols before paring them fixes it, then you just gotta map the click index back to the real column index.",
+  "source": "ai",
+  "warnings": [],
+  "predicted": [
+   "src/canvas/components/data_table/draw.rs",
+   "src/canvas/components/data_table/sortable.rs",
+   "src/canvas/components/data_table/column.rs",
+   "src/canvas/components/data_table.rs",
+   "src/canvas/components/data_table/state.rs",
+   "src/canvas/components/data_table/props.rs",
+   "src/canvas/components/data_table/styling.rs",
+   "src/canvas/widgets/process_table.rs",
+   "src/widgets/process_table.rs",
+   "src/widgets/process_table/process_columns.rs"
+  ],
+  "files": [
+   {
+    "path": "src/canvas/components/data_table/draw.rs",
+    "role": "edit",
+    "confidence": 0.8
+   },
+   {
+    "path": "src/canvas/components/data_table/sortable.rs",
+    "role": "edit",
+    "confidence": 0.8
+   },
+   {
+    "path": "src/canvas/components/data_table/column.rs",
+    "role": "edit",
+    "confidence": 0.5
+   },
+   {
+    "path": "src/canvas/components/data_table.rs",
+    "role": "check",
+    "confidence": 0.5
+   },
+   {
+    "path": "src/canvas/components/data_table/state.rs",
+    "role": "check",
+    "confidence": 0.15
+   },
+   {
+    "path": "src/canvas/components/data_table/props.rs",
+    "role": "check",
+    "confidence": 0.05
+   },
+   {
+    "path": "src/canvas/components/data_table/styling.rs",
+    "role": "check",
+    "confidence": 0.03
+   },
+   {
+    "path": "src/canvas/widgets/process_table.rs",
+    "role": "check",
+    "confidence": 0.15
+   },
+   {
+    "path": "src/widgets/process_table.rs",
+    "role": "check",
+    "confidence": 0.3
+   },
+   {
+    "path": "src/widgets/process_table/process_columns.rs",
+    "role": "check",
+    "confidence": 0.1
+   }
+  ],
+  "seconds": 7.3,
+  "usage": [
+   {
+    "input": 10084,
+    "output": 690
+   },
+   {
+    "input": 16440,
+    "output": 726
+   }
+  ],
+  "recall": 1.0,
+  "precision": 0.67,
+  "recall_all": 1.0,
+  "precision_lenient": 0.67,
+  "pass": true,
+  "note": "recall 1.0, precision 0.67"
+ },
+ {
+  "id": "B4",
+  "kind": "replay (2 files, issue)",
+  "described_by": "issue",
+  "names_truth": false,
+  "pr": 2299,
+  "truth": [
+   "Cargo.toml",
+   "src/lib.rs"
+  ],
+  "excluded": [
+   "Cargo.lock"
+  ],
+  "description": "Consider testing alternate allocator with musl builds\n\n### Describe the feature request\n**NOTE**: The first step is to _explore_ testing whether alternative allocators help _first_ - if the answer is \"no\" then I'm not going to switch!\nShould be easy enough to use something like [jemalloc](https://github.com/tikv/jemallocator) or [mimalloc](https://github.com/purpleprotocol/mimalloc_rust) by default for musl builds. As for why, musl's default allocator is (infamously) intentionally very simple, and we may see some benefits from switching (see something like https://nickb.dev/blog/default-musl-allocator-considered-harmful-to-performance/) - though of course, this is something we need to test!\nNote that one thing to be careful about is platform support - e.g. see https://github.com/tikv/jemallocator#platform-support.",
+  "source": "ai",
+  "warnings": [],
+  "predicted": [
+   "Cargo.toml",
+   "src/bin/main.rs",
+   "src/lib.rs",
+   ".github/workflows/build_releases.yml",
+   "Cross.toml",
+   ".github/workflows/ci.yml",
+   ".cargo/config.toml",
+   "build.rs"
+  ],
+  "files": [
+   {
+    "path": "Cargo.toml",
+    "role": "edit",
+    "confidence": 0.9
+   },
+   {
+    "path": "src/bin/main.rs",
+    "role": "edit",
+    "confidence": 0.6
+   },
+   {
+    "path": "src/lib.rs",
+    "role": "check",
+    "confidence": 0.35
+   },
+   {
+    "path": ".github/workflows/build_releases.yml",
+    "role": "check",
+    "confidence": 0.2
+   },
+   {
+    "path": "Cross.toml",
+    "role": "check",
+    "confidence": 0.1
+   },
+   {
+    "path": ".github/workflows/ci.yml",
+    "role": "check",
+    "confidence": 0.3
+   },
+   {
+    "path": ".cargo/config.toml",
+    "role": "check",
+    "confidence": 0.15
+   },
+   {
+    "path": "build.rs",
+    "role": "check",
+    "confidence": 0.15
+   }
+  ],
+  "seconds": 5.5,
+  "usage": [
+   {
+    "input": 10121,
+    "output": 464
+   },
+   {
+    "input": 13605,
+    "output": 593
+   }
+  ],
+  "recall": 0.5,
+  "precision": 0.5,
+  "recall_all": 1.0,
+  "precision_lenient": 0.5,
+  "pass": false,
+  "note": "recall 0.5, precision 0.5"
+ },
+ {
+  "id": "B5",
+  "kind": "replay (3 files, issue)",
+  "described_by": "issue",
+  "names_truth": false,
+  "pr": 2293,
+  "truth": [
+   "Cargo.toml",
+   "src/canvas/components/pipe_gauge.rs",
+   "src/lib.rs"
+  ],
+  "excluded": [
+   "CHANGELOG.md",
+   "Cargo.lock"
+  ],
+  "description": "[Windows 8.1] SetUnderlineColor not supported by winapi\n\n> download from [github release](https://github.com/ClementTsang/bottom/releases/download/nightly-fdc61caf-1793148153/bottom_x86_64-pc-windows-msvc.zip)\n> https://github.com/Alex313031/codium",
+  "source": "ai",
+  "warnings": [],
+  "predicted": [
+   "src/lib.rs",
+   "src/canvas.rs",
+   "src/options/config/style/utils.rs",
+   "src/canvas/components/data_table/styling.rs",
+   "Cargo.toml",
+   "src/canvas/drawing_utils.rs",
+   "src/bin/main.rs",
+   ".github/workflows/ci.yml"
+  ],
+  "files": [
+   {
+    "path": "src/lib.rs",
+    "role": "edit",
+    "confidence": 0.4
+   },
+   {
+    "path": "src/canvas.rs",
+    "role": "edit",
+    "confidence": 0.35
+   },
+   {
+    "path": "src/options/config/style/utils.rs",
+    "role": "check",
+    "confidence": 0.2
+   },
+   {
+    "path": "src/canvas/components/data_table/styling.rs",
+    "role": "check",
+    "confidence": 0.15
+   },
+   {
+    "path": "Cargo.toml",
+    "role": "check",
+    "confidence": 0.12
+   },
+   {
+    "path": "src/canvas/drawing_utils.rs",
+    "role": "check",
+    "confidence": 0.08
+   },
+   {
+    "path": "src/bin/main.rs",
+    "role": "check",
+    "confidence": 0.05
+   },
+   {
+    "path": ".github/workflows/ci.yml",
+    "role": "check",
+    "confidence": 0.05
+   }
+  ],
+  "seconds": 8.8,
+  "usage": [
+   {
+    "input": 9949,
+    "output": 746
+   },
+   {
+    "input": 14976,
+    "output": 976
+   }
+  ],
+  "recall": 0.33,
+  "precision": 0.5,
+  "recall_all": 0.67,
+  "precision_lenient": 0.5,
+  "pass": false,
+  "note": "recall 0.33, precision 0.5"
+ },
+ {
+  "id": "B6",
+  "kind": "replay (4 files, issue)",
+  "described_by": "issue",
+  "names_truth": false,
+  "pr": 2326,
+  "truth": [
+   "src/collection.rs",
+   "src/collection/gpu.rs",
+   "src/collection/processes/unix.rs",
+   "src/collection/processes/unix/process_ext.rs"
+  ],
+  "excluded": [],
+  "description": "Explore sysinfo's new GPU API when it releases\n\nWith https://github.com/GuillaumeGomez/sysinfo/pull/1678, it looks like I can drop a bunch of manual GPU work/dependencies, and a lot more things will work cross-platform.",
+  "source": "ai",
+  "warnings": [
+   "Ignored 1 path(s) the AI suggested that do not exist: src/app/data.rs"
+  ],
+  "predicted": [
+   "Cargo.toml",
+   "src/collection/gpu.rs",
+   "src/collection/gpu/amd.rs",
+   "src/collection/gpu/intel.rs",
+   "src/collection/gpu/nvidia.rs",
+   "src/collection.rs",
+   "src/collection/linux/drm.rs",
+   "src/app/data/store.rs",
+   "src/collection/linux/utils.rs",
+   "src/collection/gpu/amd/amd_gpu_marketing.rs",
+   "CHANGELOG.md",
+   "src/collection/memory/sysinfo.rs",
+   "src/app/data/mod.rs"
+  ],
+  "files": [
+   {
+    "path": "Cargo.toml",
+    "role": "edit",
+    "confidence": 0.8
+   },
+   {
+    "path": "src/collection/gpu.rs",
+    "role": "edit",
+    "confidence": 0.75
+   },
+   {
+    "path": "src/collection/gpu/amd.rs",
+    "role": "edit",
+    "confidence": 0.7
+   },
+   {
+    "path": "src/collection/gpu/intel.rs",
+    "role": "edit",
+    "confidence": 0.7
+   },
+   {
+    "path": "src/collection/gpu/nvidia.rs",
+    "role": "edit",
+    "confidence": 0.6
+   },
+   {
+    "path": "src/collection.rs",
+    "role": "edit",
+    "confidence": 0.55
+   },
+   {
+    "path": "src/collection/linux/drm.rs",
+    "role": "edit",
+    "confidence": 0.5
+   },
+   {
+    "path": "src/app/data/store.rs",
+    "role": "check",
+    "confidence": 0.3
+   },
+   {
+    "path": "src/collection/linux/utils.rs",
+    "role": "check",
+    "confidence": 0.2
+   },
+   {
+    "path": "src/collection/gpu/amd/amd_gpu_marketing.rs",
+    "role": "check",
+    "confidence": 0.35
+   },
+   {
+    "path": "CHANGELOG.md",
+    "role": "check",
+    "confidence": 0.3
+   },
+   {
+    "path": "src/collection/memory/sysinfo.rs",
+    "role": "check",
+    "confidence": 0.05
+   },
+   {
+    "path": "src/app/data/mod.rs",
+    "role": "check",
+    "confidence": 0.3
+   }
+  ],
+  "seconds": 8.8,
+  "usage": [
+   {
+    "input": 9979,
+    "output": 879
+   },
+   {
+    "input": 19166,
+    "output": 1116
+   }
+  ],
+  "recall": 0.5,
+  "precision": 0.29,
+  "recall_all": 0.5,
+  "precision_lenient": 0.29,
+  "pass": false,
+  "note": "recall 0.5, precision 0.29"
+ },
+ {
+  "id": "B7",
+  "kind": "replay (5 files, issue)",
+  "described_by": "issue",
+  "names_truth": false,
+  "pr": 2263,
+  "truth": [
+   "src/app.rs",
+   "src/canvas.rs",
+   "src/canvas/dialogs/mod.rs",
+   "src/canvas/dialogs/process_kill_dialog.rs",
+   "src/constants.rs"
+  ],
+  "excluded": [
+   "docs/content/usage/widgets/process.md"
+  ],
+  "description": "feature request: Add a wrapped view to show the process’s full command\n\n### Describe the feature request\nIn the process widget, I can press P to show command lines instead of process names, but long commands are still cut off at the edge of the table. This makes it difficult to inspect processes with many arguments.\n`htop` handles this by letting me press w on a process to open its complete command in a wrapped, scrollable view. I would like similar behavior in bottom.\nThis has been my biggest gripe with bottom since switching to it because I regularly need to inspect commands that are much wider than my terminal.",
+  "source": "ai",
+  "warnings": [],
+  "predicted": [
+   "src/event.rs",
+   "src/app.rs",
+   "src/canvas.rs",
+   "src/canvas/dialogs/mod.rs",
+   "src/app/states.rs",
+   "src/widgets/process_table.rs",
+   "src/canvas/widgets/process_table.rs",
+   "docs/content/usage/widgets/process.md",
+   "CHANGELOG.md",
+   "src/canvas/dialogs/process_kill_dialog.rs",
+   "src/canvas/dialogs/help_dialog.rs",
+   "src/canvas/components/data_table/draw.rs",
+   "docs/content/usage/general-usage.md"
+  ],
+  "files": [
+   {
+    "path": "src/event.rs",
+    "role": "edit",
+    "confidence": 0.8
+   },
+   {
+    "path": "src/app.rs",
+    "role": "edit",
+    "confidence": 0.7
+   },
+   {
+    "path": "src/canvas.rs",
+    "role": "edit",
+    "confidence": 0.6
+   },
+   {
+    "path": "src/canvas/dialogs/mod.rs",
+    "role": "edit",
+    "confidence": 0.6
+   },
+   {
+    "path": "src/app/states.rs",
+    "role": "edit",
+    "confidence": 0.4
+   },
+   {
+    "path": "src/widgets/process_table.rs",
+    "role": "check",
+    "confidence": 0.4
+   },
+   {
+    "path": "src/canvas/widgets/process_table.rs",
+    "role": "check",
+    "confidence": 0.35
+   },
+   {
+    "path": "docs/content/usage/widgets/process.md",
+    "role": "edit",
+    "confidence": 0.45
+   },
+   {
+    "path": "CHANGELOG.md",
+    "role": "edit",
+    "confidence": 0.35
+   },
+   {
+    "path": "src/canvas/dialogs/process_kill_dialog.rs",
+    "role": "check",
+    "confidence": 0.15
+   },
+   {
+    "path": "src/canvas/dialogs/help_dialog.rs",
+    "role": "check",
+    "confidence": 0.2
+   },
+   {
+    "path": "src/canvas/components/data_table/draw.rs",
+    "role": "check",
+    "confidence": 0.1
+   },
+   {
+    "path": "docs/content/usage/general-usage.md",
+    "role": "check",
+    "confidence": 0.1
+   }
+  ],
+  "seconds": 9.3,
+  "usage": [
+   {
+    "input": 10034,
+    "output": 805
+   },
+   {
+    "input": 18779,
+    "output": 1165
+   }
+  ],
+  "recall": 0.6,
+  "precision": 0.43,
+  "recall_all": 0.8,
+  "precision_lenient": 0.57,
+  "pass": true,
+  "note": "recall 0.6, precision 0.43"
+ },
+ {
+  "id": "B8",
+  "kind": "replay (5 files, issue)",
+  "described_by": "issue",
+  "names_truth": true,
+  "pr": 2194,
+  "truth": [
+   "schema/v0.12.0/bottom.json",
+   "schema/v0.13.0/bottom.json",
+   "schema/v0.14.0/bottom.json",
+   "schema/v0.14.7/bottom.json",
+   "scripts/schema_gen/src/main.rs"
+  ],
+  "excluded": [],
+  "description": "Fix schema `$id` missing `v` prefix\n\n### What operating system and version are you using?\nArch Linux 6.18.33.2-microsoft-standard-WSL2\n### What architecture are you using?\nx86_64/AMD64\n### What terminal(s) are you running bottom on that are experiencing the problem?\nWindows Terminal v1.24.11911.0\n### (Optional) What filesystem(s) are you using?\n_No response_\n### What version of bottom are you running?\n0.14.7\n### How did you install bottom?\nI installed bottom through the mise-en-place developer tool manager.\n### Describe the issue\nThe schema generator produces an incorrect `\"$id\"` URL: the version path is missing the leading `v` prefix (e.g., generated `/schema/0.14.7/...` instead of `/schema/v0.14.7/...`), causing the `$id` link to 404 when accessed. This is reflected in SchemaStore, where the published schema metadata points to a broken link. Fixing `\"$id\"` is necessary so SchemaStore serves the correct, resolvable schema and you can validate `bottom.toml` against the intended schema version.\n### What is the expected behaviour?\nThe generated JSON schema should include a valid `\"$id\"` URL whose version segment uses the `v` prefix (e.g., `/schema/v0.14.7/bottom.json`), so the link is resolvable and returns the schema JSON successfully.\n### What is the actual behaviour?\nThe schema `\"$id\"` URL is generated with a missing `v` in the version path, so the link returns 404 Not Found.\n### How can we reproduce this?\n1. Run the schema generator for a released version (e.g. `0.14.7`)\n2. Open the generated schema JSON and check the `\"$id\"` field\n3. Try to access that `\"$id\"` URL in a browser\n4. Observe that it returns **404 Not Found** because the version path is missing the `v` prefix.\n### Additional information\n- Updating SchemaStore depends on the catalog’s `url`/`versions`, not on `\"$id\"`.\n- Fixing `\"$id\"` ensures the served schema has a resolvable identifier for validators/tools that use it.\n- Where to fix: `scripts/schema_gen/src/main.rs` (~lines 63–68), in the `\"$id\"` URL construction (the `v{version}` part).\n- What to do after: regenerate the stable schema for `0.14.7` (output `schema/v0.14.7/bottom.json`) and update the SchemaStore/catalog entry to point to the regenerated file.",
+  "source": "ai",
+  "warnings": [],
+  "predicted": [
+   "scripts/schema_gen/src/main.rs",
+   "schema/v0.14.7/bottom.json",
+   "scripts/schema/generate.sh",
+   "schema/nightly/bottom.json",
+   "scripts/schema_gen/README.md"
+  ],
+  "files": [
+   {
+    "path": "scripts/schema_gen/src/main.rs",
+    "role": "edit",
+    "confidence": 0.95
+   },
+   {
+    "path": "schema/v0.14.7/bottom.json",
+    "role": "edit",
+    "confidence": 0.9
+   },
+   {
+    "path": "scripts/schema/generate.sh",
+    "role": "check",
+    "confidence": 0.2
+   },
+   {
+    "path": "schema/nightly/bottom.json",
+    "role": "check",
+    "confidence": 0.15
+   },
+   {
+    "path": "scripts/schema_gen/README.md",
+    "role": "check",
+    "confidence": 0.05
+   }
+  ],
+  "seconds": 4.7,
+  "usage": [
+   {
+    "input": 10487,
+    "output": 350
+   },
+   {
+    "input": 8253,
+    "output": 543
+   }
+  ],
+  "recall": 0.4,
+  "precision": 1.0,
+  "recall_all": 0.4,
+  "precision_lenient": 1.0,
+  "pass": false,
+  "note": "recall 0.4, precision 1.0"
+ },
+ {
+  "id": "B9",
+  "kind": "replay (13 files, issue)",
+  "described_by": "issue",
+  "names_truth": false,
+  "pr": 2352,
+  "truth": [
+   "Cargo.toml",
+   "src/collection/processes.rs",
+   "src/collection/processes/linux/mod.rs",
+   "src/collection/processes/macos/sysctl_bindings.rs",
+   "src/collection/processes/unix/process_ext.rs",
+   "src/widgets/process_table.rs",
+   "src/widgets/process_table/process_columns.rs",
+   "src/widgets/process_table/process_data.rs",
+   "src/widgets/process_table/query.rs",
+   "src/widgets/process_table/query/attribute.rs",
+   "tests/integration/main.rs",
+   "tests/integration/util.rs",
+   "tests/integration/valid_config_tests.rs"
+  ],
+  "excluded": [
+   "CHANGELOG.md",
+   "docs/content/configuration/config-file/processes.md",
+   "docs/content/troubleshooting.md",
+   "docs/content/usage/widgets/process.md"
+  ],
+  "description": "Thread support and highlighting\n\n## Describe the feature request\n_Why should we consider this feature request? Describe why, and/or how you think this feature will solve the issue, or overall improve the application:_\nhtop has the ability to show/hide threads and kernel threads, as well as thread highlighting.\nI don't see any reason to not add this in the future.\n## Additional context/details\n_Provide any additional context or details here. What needs to be done, why, etc:_",
+  "source": "ai",
+  "warnings": [],
+  "predicted": [
+   "src/collection/processes/linux/mod.rs",
+   "src/collection/processes/linux/process.rs",
+   "src/collection/processes.rs",
+   "src/widgets/process_table.rs",
+   "src/widgets/process_table/process_data.rs",
+   "src/widgets/process_table/process_columns.rs",
+   "src/app/data/process.rs",
+   "src/options/config/process.rs",
+   "src/options/config/style/widgets.rs",
+   "src/options/args.rs",
+   "src/options/config/style/themes/default.rs",
+   "src/app.rs",
+   "src/app/states.rs",
+   "src/canvas/widgets/process_table.rs",
+   "src/collection/processes/unix.rs"
+  ],
+  "files": [
+   {
+    "path": "src/collection/processes/linux/mod.rs",
+    "role": "edit",
+    "confidence": 0.7
+   },
+   {
+    "path": "src/collection/processes/linux/process.rs",
+    "role": "edit",
+    "confidence": 0.5
+   },
+   {
+    "path": "src/collection/processes.rs",
+    "role": "edit",
+    "confidence": 0.6
+   },
+   {
+    "path": "src/widgets/process_table.rs",
+    "role": "edit",
+    "confidence": 0.6
+   },
+   {
+    "path": "src/widgets/process_table/process_data.rs",
+    "role": "edit",
+    "confidence": 0.55
+   },
+   {
+    "path": "src/widgets/process_table/process_columns.rs",
+    "role": "check",
+    "confidence": 0.3
+   },
+   {
+    "path": "src/app/data/process.rs",
+    "role": "check",
+    "confidence": 0.3
+   },
+   {
+    "path": "src/options/config/process.rs",
+    "role": "edit",
+    "confidence": 0.5
+   },
+   {
+    "path": "src/options/config/style/widgets.rs",
+    "role": "check",
+    "confidence": 0.35
+   },
+   {
+    "path": "src/options/args.rs",
+    "role": "edit",
+    "confidence": 0.4
+   },
+   {
+    "path": "src/options/config/style/themes/default.rs",
+    "role": "check",
+    "confidence": 0.35
+   },
+   {
+    "path": "src/app.rs",
+    "role": "check",
+    "confidence": 0.4
+   },
+   {
+    "path": "src/app/states.rs",
+    "role": "check",
+    "confidence": 0.3
+   },
+   {
+    "path": "src/canvas/widgets/process_table.rs",
+    "role": "check",
+    "confidence": 0.3
+   },
+   {
+    "path": "src/collection/processes/unix.rs",
+    "role": "check",
+    "confidence": 0.15
+   }
+  ],
+  "seconds": 9.5,
+  "usage": [
+   {
+    "input": 10273,
+    "output": 855
+   },
+   {
+    "input": 19567,
+    "output": 1035
+   }
+  ],
+  "recall": 0.31,
+  "precision": 0.57,
+  "recall_all": 0.38,
+  "precision_lenient": 0.57,
+  "pass": false,
+  "note": "recall 0.31, precision 0.57"
+ },
+ {
+  "id": "B10",
+  "kind": "replay (14 files, issue)",
+  "described_by": "issue",
+  "names_truth": false,
+  "pr": 2328,
+  "truth": [
+   "sample_configs/default_config.toml",
+   "schema/nightly/bottom.json",
+   "src/app.rs",
+   "src/canvas/components/data_table/sortable.rs",
+   "src/constants.rs",
+   "src/lib.rs",
+   "src/options.rs",
+   "src/options/config/disk.rs",
+   "src/options/config/process.rs",
+   "src/options/config/temperature.rs",
+   "src/widgets/disk_table.rs",
+   "src/widgets/process_table.rs",
+   "src/widgets/process_table/process_columns.rs",
+   "src/widgets/temperature_table.rs"
+  ],
+  "excluded": [
+   "CHANGELOG.md",
+   "docs/content/configuration/config-file/disk-table.md",
+   "docs/content/configuration/config-file/processes.md",
+   "docs/content/configuration/config-file/temperature-table.md"
+  ],
+  "description": "Add natural sorting option for string entries\n\n### Describe the feature request\nInspired by #1146. It might make more intuitive sense for some users to use natural sorting as opposed to the default lexicographic sorting.",
+  "source": "ai",
+  "warnings": [],
+  "predicted": [
+   "src/widgets/process_table/process_columns.rs",
+   "src/widgets/disk_table.rs",
+   "Cargo.toml",
+   "src/canvas/components/data_table/sortable.rs",
+   "src/options/config/process.rs",
+   "src/options/config/disk.rs",
+   "src/options/config/temperature.rs",
+   "src/widgets/process_table.rs",
+   "docs/content/configuration/config-file/processes.md",
+   "src/widgets/process_table/sort_table.rs",
+   "src/canvas/components/data_table/data_type.rs",
+   "src/canvas/components/data_table/column.rs",
+   "src/options/config.rs",
+   "src/options/args.rs",
+   "schema/nightly/bottom.json"
+  ],
+  "files": [
+   {
+    "path": "src/widgets/process_table/process_columns.rs",
+    "role": "edit",
+    "confidence": 0.7
+   },
+   {
+    "path": "src/widgets/disk_table.rs",
+    "role": "edit",
+    "confidence": 0.5
+   },
+   {
+    "path": "Cargo.toml",
+    "role": "edit",
+    "confidence": 0.5
+   },
+   {
+    "path": "src/canvas/components/data_table/sortable.rs",
+    "role": "check",
+    "confidence": 0.35
+   },
+   {
+    "path": "src/options/config/process.rs",
+    "role": "check",
+    "confidence": 0.3
+   },
+   {
+    "path": "src/options/config/disk.rs",
+    "role": "check",
+    "confidence": 0.2
+   },
+   {
+    "path": "src/options/config/temperature.rs",
+    "role": "check",
+    "confidence": 0.2
+   },
+   {
+    "path": "src/widgets/process_table.rs",
+    "role": "check",
+    "confidence": 0.3
+   },
+   {
+    "path": "docs/content/configuration/config-file/processes.md",
+    "role": "check",
+    "confidence": 0.2
+   },
+   {
+    "path": "src/widgets/process_table/sort_table.rs",
+    "role": "check",
+    "confidence": 0.1
+   },
+   {
+    "path": "src/canvas/components/data_table/data_type.rs",
+    "role": "check",
+    "confidence": 0.1
+   },
+   {
+    "path": "src/canvas/components/data_table/column.rs",
+    "role": "check",
+    "confidence": 0.1
+   },
+   {
+    "path": "src/options/config.rs",
+    "role": "check",
+    "confidence": 0.1
+   },
+   {
+    "path": "src/options/args.rs",
+    "role": "check",
+    "confidence": 0.15
+   },
+   {
+    "path": "schema/nightly/bottom.json",
+    "role": "check",
+    "confidence": 0.15
+   }
+  ],
+  "seconds": 11.2,
+  "usage": [
+   {
+    "input": 9980,
+    "output": 823
+   },
+   {
+    "input": 18697,
+    "output": 1417
+   }
+  ],
+  "recall": 0.14,
+  "precision": 0.67,
+  "recall_all": 0.57,
+  "precision_lenient": 0.67,
+  "pass": false,
+  "note": "recall 0.14, precision 0.67"
+ }
+]

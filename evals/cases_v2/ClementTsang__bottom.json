@@ -1,0 +1,126 @@
+{
+ "repo": "https://github.com/ClementTsang/bottom",
+ "note": "Pick replay cases for the multi-repo evaluation (v2) and write evals/cases_v2/<owner>__<name>.json.\n\n    python -m evals.select_cases fastapi/full-stack-fastapi-template F\n    python -m evals.select_cases NYCU-AI-in-the-loop/Final-Project-group4 O --all\n\nRule, fixed before any model run (2026-11-30):\n- PRs merged 2026-07-01 .. 2026-11-29 into the default branch (after the models' training data;\n  --all: every merged PR, for our own repository, created 2026-09).\n- Skipped: bot authors, reverts, releases and dependency bumps; PRs that change only tests, CI or\n  docs; PRs whose merge commit does not hold the whole PR (rebase merges).\n- Expected answer: existing files the PR modified (git status M), without docs, lock files\n  (incl. go.sum) and generated client code; at least one file, at most 20.\n- Prediction runs on the merge commit's first parent (main just before the merge).\n- Description: if the PR closes exactly one issue, that issue's title + cleaned body (written before\n  the code); otherwise the PR title + cleaned body. At least 120 characters (an issue that is too\n  short falls back to the PR), cut at 3,000.\n- `names_truth`: the description names an answer file (path or file name). Kept, reported apart.\n- Strata by answer files: 1 x2, 2-3 x3, 4-6 x3, 7-20 x2; newest first, issue-described PRs first\n  within a stratum. --all keeps every eligible PR.",
+ "cases": [
+  {
+   "id": "B1",
+   "kind": "replay (1 files, issue)",
+   "pr": 2296,
+   "replay": "3d5ff66726",
+   "merged": "2026-11-02",
+   "stratum": "1",
+   "answer_files": 1,
+   "described_by": "issue",
+   "names_truth": false,
+   "description": "Occasional unhelpful truncation with ellipsis in narrow widgets\n\nIn certain situations when a widget has an internal column with numbers containing a variable amounts of digits, when the widget is configured to be narrow enough the usage values get truncated in an unhelpful manner.\nFor example in the CPU Use widget, if an use percentage hits 100% and the widget is too narrow, the value gets truncated as `10…` instead of moving one column left (even though there would be space for it) or dropping the percent sign.\nThis is such a minor thing that i feel a bit bad even writing a report about it, but i don't have time to look at fixing this myself right now."
+  },
+  {
+   "id": "B2",
+   "kind": "replay (1 files, issue)",
+   "pr": 2290,
+   "replay": "97e352bf30",
+   "merged": "2026-10-29",
+   "stratum": "1",
+   "answer_files": 1,
+   "described_by": "issue",
+   "names_truth": false,
+   "description": "Release a Windows ARM64 GNU-family (gnullvm) build\n\n### Describe the issue\nWindows x86_64 releases ship both the GNU and MSVC builds, while Windows ARM64 ships only MSVC (added in #1795), no GNU.\nRust has no aarch64-pc-windows-gnu target. aarch64-pc-windows-gnullvm is the GNU-family equivalent for ARM64.\nIt builds natively on the windows-11-arm runner, using the MSYS2 clang toolchain as the linker. It's linked with +crt-static, so the zip doesn't need MSYS2's libunwind.dll and runs on a plain Windows machine. It sits next to the existing Windows ARM64 MSVC build in the unsupported targets section, and goes through the same signing step.\nI have a branch with this change: https://github.com/meop/bottom/tree/ci/windows-arm64-gnullvm. It passes the release build in my fork, plus a check that the binary runs with MSYS2 off the PATH: https://github.com/meop/bottom/actions/runs/40633481558. I'll open a PR with it.\nI used an AI assistant to help prepare and test this.\n### What operating system and version are you using?\nWindows 11\n### What architecture are you using?\narm64\n### What version of bottom are you running?\n0.14.9"
+  },
+  {
+   "id": "B3",
+   "kind": "replay (2 files, issue)",
+   "pr": 2298,
+   "replay": "fd8cc7d6ca",
+   "merged": "2026-11-03",
+   "stratum": "2-3",
+   "answer_files": 2,
+   "described_by": "issue",
+   "names_truth": true,
+   "description": "Grouped mode shows the wrong columns when a hidden column isn't last\n\n0.15.0 on mac. if i have [processes] columns = pid cpu% state command --  and hit tab, grouped mode hides state like its suppose to, but the table still shows a State colunm and just drops Command at the end.\nHappens with the defualt columns too since user and state are before time and priorty.\nPretty sure its cause calculate_column_widths skips the hidden columns, while draw.rs, build_header and the header click stuff (get_range > set_sort_index) just pairs all the columns with those widths so everything after a hidden col gets shifted over by one.\nFiltering out hidden cols before paring them fixes it, then you just gotta map the click index back to the real column index."
+  },
+  {
+   "id": "B4",
+   "kind": "replay (2 files, issue)",
+   "pr": 2299,
+   "replay": "ae884b110b",
+   "merged": "2026-11-02",
+   "stratum": "2-3",
+   "answer_files": 2,
+   "described_by": "issue",
+   "names_truth": false,
+   "description": "Consider testing alternate allocator with musl builds\n\n### Describe the feature request\n**NOTE**: The first step is to _explore_ testing whether alternative allocators help _first_ - if the answer is \"no\" then I'm not going to switch!\nShould be easy enough to use something like [jemalloc](https://github.com/tikv/jemallocator) or [mimalloc](https://github.com/purpleprotocol/mimalloc_rust) by default for musl builds. As for why, musl's default allocator is (infamously) intentionally very simple, and we may see some benefits from switching (see something like https://nickb.dev/blog/default-musl-allocator-considered-harmful-to-performance/) - though of course, this is something we need to test!\nNote that one thing to be careful about is platform support - e.g. see https://github.com/tikv/jemallocator#platform-support."
+  },
+  {
+   "id": "B5",
+   "kind": "replay (3 files, issue)",
+   "pr": 2293,
+   "replay": "1772396845",
+   "merged": "2026-10-30",
+   "stratum": "2-3",
+   "answer_files": 3,
+   "described_by": "issue",
+   "names_truth": false,
+   "description": "[Windows 8.1] SetUnderlineColor not supported by winapi\n\n> download from [github release](https://github.com/ClementTsang/bottom/releases/download/nightly-fdc61caf-1793148153/bottom_x86_64-pc-windows-msvc.zip)\n> https://github.com/Alex313031/codium"
+  },
+  {
+   "id": "B6",
+   "kind": "replay (4 files, issue)",
+   "pr": 2326,
+   "replay": "a1742a3548",
+   "merged": "2026-11-19",
+   "stratum": "4-6",
+   "answer_files": 4,
+   "described_by": "issue",
+   "names_truth": false,
+   "description": "Explore sysinfo's new GPU API when it releases\n\nWith https://github.com/GuillaumeGomez/sysinfo/pull/1678, it looks like I can drop a bunch of manual GPU work/dependencies, and a lot more things will work cross-platform."
+  },
+  {
+   "id": "B7",
+   "kind": "replay (5 files, issue)",
+   "pr": 2263,
+   "replay": "7873001024",
+   "merged": "2026-11-11",
+   "stratum": "4-6",
+   "answer_files": 5,
+   "described_by": "issue",
+   "names_truth": false,
+   "description": "feature request: Add a wrapped view to show the process’s full command\n\n### Describe the feature request\nIn the process widget, I can press P to show command lines instead of process names, but long commands are still cut off at the edge of the table. This makes it difficult to inspect processes with many arguments.\n`htop` handles this by letting me press w on a process to open its complete command in a wrapped, scrollable view. I would like similar behavior in bottom.\nThis has been my biggest gripe with bottom since switching to it because I regularly need to inspect commands that are much wider than my terminal."
+  },
+  {
+   "id": "B8",
+   "kind": "replay (5 files, issue)",
+   "pr": 2194,
+   "replay": "ded4585cf0",
+   "merged": "2026-08-13",
+   "stratum": "4-6",
+   "answer_files": 5,
+   "described_by": "issue",
+   "names_truth": true,
+   "description": "Fix schema `$id` missing `v` prefix\n\n### What operating system and version are you using?\nArch Linux 6.18.33.2-microsoft-standard-WSL2\n### What architecture are you using?\nx86_64/AMD64\n### What terminal(s) are you running bottom on that are experiencing the problem?\nWindows Terminal v1.24.11911.0\n### (Optional) What filesystem(s) are you using?\n_No response_\n### What version of bottom are you running?\n0.14.7\n### How did you install bottom?\nI installed bottom through the mise-en-place developer tool manager.\n### Describe the issue\nThe schema generator produces an incorrect `\"$id\"` URL: the version path is missing the leading `v` prefix (e.g., generated `/schema/0.14.7/...` instead of `/schema/v0.14.7/...`), causing the `$id` link to 404 when accessed. This is reflected in SchemaStore, where the published schema metadata points to a broken link. Fixing `\"$id\"` is necessary so SchemaStore serves the correct, resolvable schema and you can validate `bottom.toml` against the intended schema version.\n### What is the expected behaviour?\nThe generated JSON schema should include a valid `\"$id\"` URL whose version segment uses the `v` prefix (e.g., `/schema/v0.14.7/bottom.json`), so the link is resolvable and returns the schema JSON successfully.\n### What is the actual behaviour?\nThe schema `\"$id\"` URL is generated with a missing `v` in the version path, so the link returns 404 Not Found.\n### How can we reproduce this?\n1. Run the schema generator for a released version (e.g. `0.14.7`)\n2. Open the generated schema JSON and check the `\"$id\"` field\n3. Try to access that `\"$id\"` URL in a browser\n4. Observe that it returns **404 Not Found** because the version path is missing the `v` prefix.\n### Additional information\n- Updating SchemaStore depends on the catalog’s `url`/`versions`, not on `\"$id\"`.\n- Fixing `\"$id\"` ensures the served schema has a resolvable identifier for validators/tools that use it.\n- Where to fix: `scripts/schema_gen/src/main.rs` (~lines 63–68), in the `\"$id\"` URL construction (the `v{version}` part).\n- What to do after: regenerate the stable schema for `0.14.7` (output `schema/v0.14.7/bottom.json`) and update the SchemaStore/catalog entry to point to the regenerated file."
+  },
+  {
+   "id": "B9",
+   "kind": "replay (13 files, issue)",
+   "pr": 2352,
+   "replay": "ed27699103",
+   "merged": "2026-11-29",
+   "stratum": "7-20",
+   "answer_files": 13,
+   "described_by": "issue",
+   "names_truth": false,
+   "description": "Thread support and highlighting\n\n## Describe the feature request\n_Why should we consider this feature request? Describe why, and/or how you think this feature will solve the issue, or overall improve the application:_\nhtop has the ability to show/hide threads and kernel threads, as well as thread highlighting.\nI don't see any reason to not add this in the future.\n## Additional context/details\n_Provide any additional context or details here. What needs to be done, why, etc:_"
+  },
+  {
+   "id": "B10",
+   "kind": "replay (14 files, issue)",
+   "pr": 2328,
+   "replay": "829779a0d2",
+   "merged": "2026-11-19",
+   "stratum": "7-20",
+   "answer_files": 14,
+   "described_by": "issue",
+   "names_truth": false,
+   "description": "Add natural sorting option for string entries\n\n### Describe the feature request\nInspired by #1146. It might make more intuitive sense for some users to use natural sorting as opposed to the default lexicographic sorting."
+  }
+ ]
+}
