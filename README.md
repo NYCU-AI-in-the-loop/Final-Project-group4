@@ -39,9 +39,9 @@ python -m evals.run_prompt_suite --label my-run   # prompt test suite (real mode
 
 Default repo: https://github.com/fastapi/full-stack-fastapi-template (Python backend + TS frontend,
 many open PRs from different authors). A GitHub URL is cloned into `repos/` and each **open PR**
-is fetched as `pr/<number>` and treated as a teammate's in-flight work (GitHub API, no token
-needed; set `GITHUB_TOKEN` in `.env` if you hit the rate limit). For a local path, run
-`git fetch` there first so teammates' branches are visible.
+is fetched as `pr/<number>` and treated as a teammate's in-flight work; open issues and their
+claim comments are read from the GitHub API too (see [GitHub token](#github-token)). For a local
+path, run `git fetch` there first so teammates' branches are visible (no issues are shown then).
 The UI requires at least one configured model API key for non-mock analysis. The CLI
 retains keyword fallback when its selected provider has no key; API failures also fall
 back to clearly labeled keyword matching.
@@ -88,10 +88,28 @@ GITHUB_TOKEN=
 Create OpenAI keys at https://platform.openai.com/api-keys and Claude keys in
 https://platform.claude.com/ under API Keys. The provider you use needs API access/credits.
 Fill both keys to switch between providers, or only the key for the provider you use.
-`GITHUB_TOKEN` is optional for reading public repositories (open PRs, issues). Claiming an
-issue (posting the claim comment and assigning yourself) needs a token that can write issues
-in that repository: a fine-grained token with "Issues: Read and write". Git clone credentials
-are configured separately. Never commit `.env` (already gitignored).
+Never commit `.env` (already gitignored).
+
+### GitHub token
+
+`GITHUB_TOKEN` in `.env` lets the app call the GitHub API as you. What needs it:
+
+| Feature | Without a token | With a token |
+|---|---|---|
+| Read open PRs, issues and claim comments of a **public** repo | Works, but only 60 requests per hour; each issue with comments costs one request, so you hit the limit quickly | 5,000 requests per hour |
+| Read a **private** repo (e.g. our team repo if it is private) | Not possible | Works |
+| "Your GitHub login" | Type it yourself | Filled in with the token's login |
+| **Claim #12** (post the claim comment, assign yourself) | Not possible | Needs "Issues: Read and write" |
+
+To create one: GitHub → Settings → Developer settings → Personal access tokens →
+**Fine-grained tokens** → Generate new token. Pick the repository's owner (an organization may have
+to approve it), "Only select repositories" with the repo you use, and these repository permissions:
+**Issues: Read and write**, **Pull requests: Read-only** (Metadata: Read-only is added
+automatically). Set an expiry, copy the `github_pat_...` value into `.env`, and restart Streamlit.
+Revoke it on the same page if it leaks.
+
+The token is only for the API. Cloning a private repo uses your normal git credentials (SSH key or
+HTTPS credential helper), which the app does not manage.
 
 The UI requires Streamlit 1.67 or newer, including its v2 custom-component API for
 the model dropdown. Install dependencies with `uv pip install -r requirements.txt`, then restart
