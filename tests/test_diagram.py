@@ -1,0 +1,26 @@
+from impactmap.diagram import Card, collisions, owned_by
+
+
+def card(id, author, files=(), issue=0, kind="branch"):
+    return Card(id=id, kind=kind, title=id, author=author, files=list(files), issue=issue)
+
+
+def test_owned_by_matches_login_or_assignee_case_insensitively():
+    assert owned_by(card("a", "KIKI"), "kiki")
+    assert owned_by(card("a", "bob, kiki", kind="unknown"), "kiki")
+    assert not owned_by(card("a", "bob"), "kiki")
+    assert not owned_by(card("a", "bob"), "")
+
+
+def test_someone_else_on_my_issue_is_a_direct_hit_even_without_files():
+    mine = card("draft", "kiki", ["a.py"], issue=12, kind="draft")
+    theirs = card("issue:12", "bob", issue=12, kind="unknown")
+    other = card("branch:x", "carol", ["b.py"])
+    assert collisions([mine, theirs, other], "draft", ["a.py"], ["b.py"], issue=12, me="kiki") == {
+        "issue:12": ("direct", []), "branch:x": ("indirect", ["b.py"])}
+
+
+def test_my_own_other_work_is_not_a_collision():
+    mine = card("draft", "kiki", ["a.py"], kind="draft")
+    old = card("issue:10", "kiki", ["a.py"], issue=10, kind="planned")
+    assert collisions([mine, old], "draft", ["a.py"], [], me="kiki") == {}

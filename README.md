@@ -2,10 +2,31 @@
 
 ## Impact Map (Group 4 prototype)
 
-Describe a change before you code it. The AI picks likely files from the file list, then reads
-their code and keeps as "predicted" the ones the change will modify (the rest are listed as "worth
-checking"). Git shows which teammates have unmerged branches on those files or edited them recently,
-including files that *import* the predicted ones.
+Before you start, see who is touching the same code. Say what you want to do in one box, either
+a change (**"Add password reset by email"**) or an issue (**"I'm working on #12"**), and press
+Analyze. The **Who is working on what** board (a git graph with one card per teammate's unmerged
+branch, open PR, or claimed issue) then marks what collides with you:
+
+- **red**: work that edits the same files as you; **amber**: work that edits files that *import*
+  yours (no merge conflict, but your change may break it); everything else is dimmed.
+- Below the board, each collision is listed with whom to talk to, followed by your files.
+
+For "#12", the files come from its branch or claim comment if it has one (no AI call); otherwise
+the AI predicts them from the issue. If someone else already has #12 (branch, PR, claim or
+assignment), their card is shown in red as "#12 is already taken by X". The AI picks likely files from the file list, then reads their
+code and keeps as "predicted" the ones the change will modify; the rest are listed as "worth
+checking" and do not count as collisions. If #12 is not claimed yet, **Claim #12** lets you edit the file
+list, see overlaps, and read the exact comment before it is posted to the issue (and you are
+assigned); other people's Impact Map then show it as a planned card. On your own claim,
+**Update claim #12** edits that comment instead of posting another. A free-text change is a
+private card that only you see. With nothing entered, the board just shows who works where.
+
+The board is a canvas: drag to move, scroll or use the zoom control, ⛶ for full screen. Cards show
+only the branch name and issue number; hover for title, author, files and collisions, click for
+details, double-click to open on GitHub.
+
+Branches are linked to issues by the PR's `Closes #N` / `Fixes #N`, otherwise by the branch name
+(`issue-30`, `30-add-export`).
 
 ### Setup and run
 
@@ -20,12 +41,16 @@ python -m evals.run_prompt_suite --label my-run   # prompt test suite (real mode
 
 Default repo: https://github.com/fastapi/full-stack-fastapi-template (Python backend + TS frontend,
 many open PRs from different authors). A GitHub URL is cloned into `repos/` and each **open PR**
-is fetched as `pr/<number>` and treated as a teammate's in-flight work (GitHub API, no token
-needed; set `GITHUB_TOKEN` in `.env` if you hit the rate limit). For a local path, run
-`git fetch` there first so teammates' branches are visible.
+is fetched as `pr/<number>` and treated as a teammate's in-flight work; open issues and their
+claim comments are read from the GitHub API too (see [GitHub token](#github-token)). For a local
+path, run `git fetch` there first so teammates' branches are visible (no issues are shown then).
 The UI requires at least one configured model API key for non-mock analysis. The CLI
 retains keyword fallback when its selected provider has no key; API failures also fall
 back to clearly labeled keyword matching.
+Keyword matching only compares words of the description (3+ letters) with file paths: it reads no
+docs or code, so a change such as "Add password reset by email" can match no file at all. When
+no file is found, the UI and CLI say so and list next steps (reword with words from file or
+folder names, add an API key, check the repository) instead of showing an empty impact map.
 Run with `IMPACTMAP_MOCK=1` (e.g. `IMPACTMAP_MOCK=1 streamlit run app.py`, or put it in `.env`) to see
 the results page without an API key: the AI step returns a fixed sample, everything else uses real repository data.
 
@@ -40,7 +65,11 @@ the results page without an API key: the AI step returns a fixed sample, everyth
 - `impactmap/repo_scan.py`: git facts: files, recent authors, CODEOWNERS, unmerged branches, import graph (Python, JS/TS)
 - `impactmap/predictor.py`: AI step (OpenAI / Claude, JSON output): pick files from paths, then a code check; keyword fallback, input checks
 - `impactmap/analyze.py`: combines both into a ranked report
-- `impactmap/github.py`: clone a GitHub URL and fetch open PR heads
+- `impactmap/github.py`: clone a GitHub URL and fetch open PR heads; read issues and claim comments,
+  link branches to issues, post/update a claim comment
+- `impactmap/claims.py`: claim comment format (`<!-- impactmap:v1 {...} -->`), build and parse
+- `impactmap/diagram.py`: cards (who works on what) and their positions on the git graph
+- `impactmap/team_diagram.py` / `team_diagram.js`: draws the diagram with Cytoscape.js (loaded from jsDelivr)
 - `impactmap/context.py`: repo docs for the AI (README/AGENTS.md/CLAUDE.md... at the root and one level down, cleaned and size-capped)
 - `impactmap/safety.py`: keeps secrets out of what is sent to the AI (skips `.env`/key files, hides key-like strings)
 - `impactmap/model_picker.py` / `model_picker.js`: model dropdown with individually disabled options
@@ -65,8 +94,28 @@ GITHUB_TOKEN=
 Create OpenAI keys at https://platform.openai.com/api-keys and Claude keys in
 https://platform.claude.com/ under API Keys. The provider you use needs API access/credits.
 Fill both keys to switch between providers, or only the key for the provider you use.
-`GITHUB_TOKEN` is optional for public-repository PR API requests; Git clone credentials
-are configured separately. Never commit `.env` (already gitignored).
+Never commit `.env` (already gitignored).
+
+### GitHub token
+
+`GITHUB_TOKEN` in `.env` lets the app call the GitHub API as you. What needs it:
+
+| Feature | Without a token | With a token |
+|---|---|---|
+| Read open PRs, issues and claim comments of a **public** repo | Works, but only 60 requests per hour; each issue with comments costs one request, so you hit the limit quickly | 5,000 requests per hour |
+| Read a **private** repo (e.g. our team repo if it is private) | Not possible | Works |
+| "Your GitHub login" | Type it yourself | Filled in with the token's login |
+| **Claim #12** (post the claim comment, assign yourself) | Not possible | Needs "Issues: Read and write" |
+
+To create one: GitHub → Settings → Developer settings → Personal access tokens →
+**Fine-grained tokens** → Generate new token. Pick the repository's owner (an organization may have
+to approve it), "Only select repositories" with the repo you use, and these repository permissions:
+**Issues: Read and write**, **Pull requests: Read-only** (Metadata: Read-only is added
+automatically). Set an expiry, copy the `github_pat_...` value into `.env`, and restart Streamlit.
+Revoke it on the same page if it leaks.
+
+The token is only for the API. Cloning a private repo uses your normal git credentials (SSH key or
+HTTPS credential helper), which the app does not manage.
 
 The UI requires Streamlit 1.67 or newer, including its v2 custom-component API for
 the model dropdown. Install dependencies with `uv pip install -r requirements.txt`, then restart

@@ -24,6 +24,9 @@
 **What:** `impactmap/safety.py` skips secrets files (`.env*`, keys, credentials; `.env.example` allowed) and replaces key-like strings with `[REDACTED]` before content is sent to the AI. Paths are not filtered.
 **Why:** We are starting to send file contents, and people do commit secrets (the demo repo commits `.env`). Rejected: an external scanner (extra dependency). Led by bbbguji.
 
+## 2026-11-23 — Code steward: kiki for PR #7
+**What:** kiki was code steward for PR #7 (hansliao2015, first Impact Map prototype), kiki's first review in this repo: approved it on 2026-11-23 and merged it a minute later. The approval had no written comment; one was added on 2026-12-01.
+
 ## 2026-11-24 — Settings under the title, no sidebar
 **What:** The repo, name, base-branch and day-window inputs move from the sidebar to the main page, between the title caption and the description box (repo on its own row, the other three side by side).
 **Why:** After an analysis, opening or closing the sidebar lagged for a long time, probably because the browser has to lay out the large results (table and graph) again at the new width. Without a sidebar there is nothing to toggle, and the settings sit next to the description, so first-time reviewers don't miss them.
@@ -51,6 +54,26 @@
 ## 2026-11-26 — Git output is always read as UTF-8 (issue #21)
 **What:** `git()` decodes UTF-8 (`errors="replace"`) and runs git with `core.quotePath=false` and `i18n.logOutputEncoding=UTF-8`; the CLI prints `?` for characters its output encoding lacks.
 **Why:** On CP950 Windows a non-ASCII author name crashed Analyze (Group 16, #14). Beyond the issue, the check found non-ASCII paths came back as `"\347\231..."` on every OS, and fixing `git()` alone made `cli > out.txt` crash on "é". Rejected: asking users to set `PYTHONUTF8=1`. Led by bbbguji.
+
+## 2026-11-29 — Main view: a team diagram built from git and GitHub issues
+**What:** The page opens with "Who is working on what": the base branch's last 5 commits, each unmerged branch or open PR as a row forking from its base commit, and a card per row (author, status, linked issue, files). GitHub issues are the unit of planned work: a claimed issue without commits is a dashed row from the newest commit, an assigned issue without a claim says "files unknown". Cards sharing files are outlined in red; clicking a card lists its files and overlaps. The free-text Analyze stays as a second input and adds a private dotted "draft" card (session only, never posted). The graphviz impact map and the unmerged-branches list are removed; settings move into an expander under the title that starts open and can be folded away (still not the sidebar, see 2026-11-24).
+**Why:** The old page showed nothing until you wrote a description, and the most useful fact (who works where) was hidden at the bottom. Git only sees work after a branch exists; issues let planned work show up before any code. Rejected for now: dragging cards and simulated rebase (later branch), a VS Code extension (too costly for the final project).
+
+## 2026-11-29 — Claim comments are the shared state
+**What:** Claiming an issue posts one comment on it: a readable list of expected files plus a hidden `<!-- impactmap:v1 {"user", "files", "status"} -->` block the tool reads back (unreadable or unknown-version blocks are skipped with a warning). There is one claim comment per issue: "Update claim #N" on my own claim edits that comment in place, and Claim is hidden once someone else has the issue. Overlaps are referenced as `#24` or a branch name, never `@mentioned`. Posting is shown in full and needs an explicit "Post comment and assign me"; the files are the AI's guess from the issue text, edited by the user. Requires `GITHUB_TOKEN` with "Issues: Read and write".
+**Why:** No server or database: GitHub already stores and shares the comments, and teammates can read them without the tool. The version tag lets the format change while old comments stay on GitHub. Confirming before posting follows our rule that AI suggests and humans decide.
+
+## 2026-11-29 — Linking branches to issues, and who "me" is
+**What:** A PR's closing keyword (`Closes/Fixes/Resolves #N`) links it to an issue; otherwise its branch name (`issue-30`, `30-add-export`). Only open issue numbers count. "Me" defaults to the GitHub login of `GITHUB_TOKEN` (editable).
+**Why:** Closing keywords are GitHub's standard and the most reliable; branch names cover work before a PR exists. Git's `user.name` often differs from the GitHub login used by PRs and assignees.
+
+## 2026-11-29 — Diagram drawn with Cytoscape.js, laid out in Python
+**What:** A Streamlit v2 component (`impactmap/team_diagram.py` / `.js`) loads Cytoscape.js 3.30.2 from jsDelivr. Python (`impactmap/diagram.py`) computes every position; edges are straight except where a branch drops from its base commit, which turns right with one rounded corner (`round-taxi` turning at the end); only cards can be dragged.
+**Why:** Same component mechanism as the model picker, no React build, no 400 KB file in the repo (the app needs the network for GitHub anyway). Cytoscape's default taxi edges turned mid-way and drew a ladder of crossing lines with many branches; turning only at the end reads like `git log --graph`, and fixed positions look the same on every load.
+
+## 2026-11-29 — Collisions are analyzed against one intention, never all pairs
+**What:** Nothing is analyzed until the user says what they want to do, in one text box: a change ("Add password reset by email") or an issue ("I'm working on #12", detected as `#N` of an open issue; any other number gives a warning and the text is treated as a description). Without it the board is neutral. With it, the board marks only collisions with that intention: red = edits the same files, amber = edits files that import mine (one hop), everything else dimmed. "#12" uses the files its branch or claim already lists, with no AI call; otherwise the AI predicts them. Claiming moved into the results ("Claim #12"); the separate "Issues you can take" list was removed. The board is a pannable, zoomable dark canvas with compact cards (branch name and issue number), hover tips, and a full-screen mode.
+**Why:** Comparing every pair of in-flight work answered a question nobody asked and filled the board with red. The user's question is "will what I am about to do collide with someone?", so the input is required and the analysis is relative to it. One box (not a mode switch) was chosen by the team for less UI; the `#N` rule makes it unambiguous enough. Rejected for now: a real merge check with `git merge-tree` (only possible when both sides have commits).
 
 ## 2026-11-29 — Prompt test suite on the real model; keep the prompt, fix JSON parsing
 **What:** `evals/` runs 22 cases (5 typical, 7 edge, 10 replays of real demo-repo commits) on Claude and records pass/fail, precision and recall. The model's JSON is now read even with text around it.

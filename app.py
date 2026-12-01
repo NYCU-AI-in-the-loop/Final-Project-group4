@@ -1,4 +1,5 @@
 """Streamlit UI: describe a planned change, see which files and teammates it affects."""
+import re
 from html import escape
 from pathlib import Path, PurePosixPath
 
@@ -7,10 +8,11 @@ from dotenv import load_dotenv
 
 import os
 
-from impactmap import github, repo_scan, mock
-from impactmap.analyze import analyze
+from impactmap import claims as claim_comments, diagram, github, intention, repo_scan, mock
+from impactmap.analyze import analyze, next_steps
 from impactmap.predictor import OffTopic, resolve_model, KEY_NAMES
 from impactmap.model_picker import model_picker
+from impactmap.team_diagram import team_diagram
 
 load_dotenv(Path(__file__).resolve().parent / ".env")
 
@@ -28,7 +30,26 @@ def load_repo(text):
     return text, [], []
 
 
-RISK_COLOR = {"high": "#f4a6a6", "medium": "#f7d794", "low": "#d5e8d4"}
+@st.cache_data(ttl=120, show_spinner="Reading issues and claims from GitHub...")
+def load_team(text):
+    """(open issues, {issue: Claim}, warnings); empty for a local path."""
+    owner_name = github.parse_url(text)
+    if not owner_name:
+        return [], {}, []
+    try:
+        issues = github.open_issues(*owner_name)
+        claims, warnings = github.issue_claims(*owner_name, issues)
+    except Exception as e:
+        return [], {}, [f"Could not read issues from GitHub ({e}); the diagram shows branches only. "
+                        "Setting GITHUB_TOKEN in .env avoids rate limits."]
+    return issues, claims, warnings
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def my_login():
+    return github.current_login()
+
+
 # Affected files table, drawn as HTML so the risk word looks highlighted with a marker and
 # each file path gets a copy button on hover. Every value is HTML-escaped (paths, names and
 # branch names come from other people's repositories).
@@ -116,30 +137,9 @@ def affected_table(rows):
             + "".join(body) + "</tbody></table></div>" + COPY_JS)
 
 
-def to_dot(report):
-    lines = ["digraph G {", "rankdir=LR;", 'node [shape=box, style="rounded,filled", fontname="Helvetica"];']
-    for r in report.rows:
-        who = ", ".join(r.owners or [a for a, _ in r.recent]) or "no recent owner"
-        lines.append(f'"{r.path}" [label="{r.path}\\n{who}", fillcolor="{RISK_COLOR[r.risk]}"];')
-    for a, b in report.import_edges:
-        lines.append(f'"{a}" -> "{b}" [style=dashed, label="imports"];')
-    people = {}
-    for r in report.rows:
-        for branch, author in r.branches:
-            people.setdefault((branch, author), []).append(r.path)
-    for (branch, author), paths in people.items():
-        node = f"{author}\\n({branch})"
-        lines.append(f'"{node}" [shape=ellipse, fillcolor="#cfe2f3"];')
-        for p in paths:
-            lines.append(f'"{node}" -> "{p}" [color="#cc0000", label="editing"];')
-    lines.append("}")
-    return "\n".join(lines)
-
-
 st.set_page_config(page_title="Impact Map", layout="wide")
 st.title("Impact Map")
-st.caption("Describe a change before you code it. See which files it likely touches "
-           "and which teammates are working there.")
+st.caption("Before you start, see who is touching the same code.")
 
 available_providers = [p for p, name in KEY_NAMES.items() if os.getenv(name, "").strip()]
 if not mock.enabled():
@@ -150,24 +150,92 @@ if not mock.enabled():
             "(see `.env.example`), then restart Streamlit."
         )
 
-repo_input = st.text_input("GitHub URL or local repository path", value=DEFAULT_REPO)
-try:
-    repo, prs, repo_warnings = load_repo(repo_input)
-except Exception as e:
-    st.error(f"Could not open repository: {e}")
+# Settings stay under the title (not in the sidebar: toggling it lagged after an analysis),
+# in an expander that starts open so first-time users see the repository, and can fold it away.
+with st.expander("Repository and settings", expanded=True):
+    repo_input = st.text_input("GitHub URL or local repository path", value=DEFAULT_REPO)
+    try:
+        repo, prs, repo_warnings = load_repo(repo_input)
+        repo_error = None
+    except Exception as e:
+        repo_error = e
+    if not repo_error:
+        col_me, col_base, col_days = st.columns(3)
+        me = col_me.text_input("Your GitHub login (excluded from warnings)", value=my_login())
+        base = col_base.text_input("Base branch", value=repo_scan.default_base(repo))
+        days = col_days.number_input("Recent-author window (days)", 7, 365, 90)
+if repo_error:
+    st.error(f"Could not open repository: {repo_error}. Change it under \"Repository and settings\".")
     st.stop()
-col_me, col_base, col_days = st.columns(3)
-me = col_me.text_input("Your name or GitHub login (excluded from warnings)")
-base = col_base.text_input("Base branch", value=repo_scan.default_base(repo))
-days = col_days.number_input("Recent-author window (days)", 7, 365, 90)
-st.caption(f"{len(prs)} open PRs loaded as in-flight work." if prs else
-           "Local path: run `git fetch` there first so teammates' branches are up to date.")
+st.caption(f"`{repo_input}` · {len(prs)} open PRs loaded as in-flight work" if prs else
+           f"`{repo_input}` · local path: run `git fetch` there first so teammates' branches are up to date.")
 
-# A form so that Cmd/Ctrl+Enter in the text area runs the analysis; outside a form it only
-# applies the text and the button is not clicked.
+ISSUE_TEXT_LIMIT = 4000   # characters of an issue sent to the AI
+MAX_ISSUE_HINTS = 6
+
+
+
+@st.cache_data(ttl=600, show_spinner="Reading branches...")
+def load_branches(repo_path, base, heads):
+    """Unmerged branches, their commits and the commits shown on the board.
+
+    `heads` (every ref and the commit it points to) is only the cache key: the git history is
+    read again when a branch moves, not on every rerun or card click.
+    """
+    branches = repo_scan.in_flight_branches(repo_path, base)
+    history = {b.name: repo_scan.branch_commits(repo_path, base, b.name) for b in branches}
+    main_commits = repo_scan.recent_commits(repo_path, base, diagram.MAIN_COMMITS)
+    shown = main_commits + [sha for _, commits in history.values() for sha in commits[-diagram.MAX_DOTS:]]
+    return branches, history, main_commits, repo_scan.commit_info(repo_path, shown)
+
+
+# Everyone's in-flight work, read before the form so "#12" can be looked up.
+issues, claims, team_warnings = load_team(repo_input)
+try:
+    heads = repo_scan.git(repo, "for-each-ref", "--format=%(refname) %(objectname)")
+    branches, history, main_commits, commit_info = load_branches(repo, base, heads)
+    cards = diagram.cards(repo, base, prs, issues, claims, branches, history)
+except RuntimeError as e:
+    st.error(f"Could not read the git history: {e}")
+    st.stop()
+
+
+@st.cache_data(ttl=600, show_spinner="Finding files that import yours...")
+def importers_of(repo_path, files):
+    return repo_scan.importers(repo_path, list(files))
+
+
+def short(text, n):
+    return text if len(text) <= n else text[:n - 1] + "…"
+
+
+def md_text(text):
+    """Show text from other people literally inside markdown (no links, emphasis or headings)."""
+    return re.sub(r"([\\`*_{}\[\]()#+\-.!|<>~])", r"\\\1", text)
+
+
+def my_issue_card(number):
+    """My card for issue `number` that already lists files (my branch, PR or claim)."""
+    return next((c for c in cards if number and c.issue == number and c.files and diagram.owned_by(c, me)),
+                None)
+
+
+def others_on(number):
+    """Other people's cards for issue `number`: their branch, PR, claim or assignment."""
+    return [c for c in cards if number and c.issue == number and not diagram.owned_by(c, me)]
+
+
+# One box for both kinds of intention. A form so that Cmd/Ctrl+Enter runs the analysis; outside a
+# form it only applies the text and the button is not clicked.
 with st.form("describe", border=False):
-    description = st.text_area("What do you plan to change?",
-                               placeholder="e.g. Add password reset by email to the login page")
+    description = st.text_area("What do you want to do?",
+                               placeholder='e.g. "Add password reset by email to the login page", '
+                                           'or "I\'m working on #12"')
+    if issues:
+        lines = [f"- #{i['number']} {md_text(short(i['title'], 80))}" for i in issues[:MAX_ISSUE_HINTS]]
+        if len(issues) > MAX_ISSUE_HINTS:
+            lines.append(f"- … and {len(issues) - MAX_ISSUE_HINTS} more")
+        st.caption("Open issues:\n" + "\n".join(lines))
     button_col, model_col = st.columns([1, 2.5], width=400, vertical_alignment="center")
     try:
         default_provider, _ = resolve_model()
@@ -206,44 +274,212 @@ with st.form("describe", border=False):
         st.caption("MOCK mode: fixed sample data; no model API is called. Set IMPACTMAP_MOCK=0 to use AI.")
 
 if submitted:
-    provider, model = resolve_model(provider)
-    if not mock.enabled() and not os.getenv(KEY_NAMES[provider], "").strip():
-        st.error(f"Missing API key: {KEY_NAMES[provider]}. "
-                 "Set it in the project root .env, then restart Streamlit.")
-        st.stop()
-    try:
-        with st.spinner("Asking the AI and reading git history..."):
-            report = analyze(repo, description, me=me, base=base, days=int(days), prs=prs, provider=provider, model=model)
-    except (OffTopic, ValueError, RuntimeError) as e:
-        st.error(str(e))
-        st.stop()
+    text = description.strip()
+    issue, unknown = intention.referenced_issue(text, issues)
+    if unknown and not issue:
+        st.warning(", ".join(f"#{n}" for n in unknown) + " is not an open issue here; "
+                   "treating your text as a description of the change.")
+    saved = {"repo": repo_input, "text": text, "issue": issue["number"] if issue else 0,
+             "report": None, "warnings": list(repo_warnings)}
+    # An issue whose branch or claim already lists its files needs no AI: mine, or someone else's
+    # (then I would edit the same files). Those are resolved below on every run, so they stay
+    # current. Otherwise the AI predicts the files.
+    if not my_issue_card(saved["issue"]) and not any(c.files for c in others_on(saved["issue"])):
+        provider, model = resolve_model(provider)
+        if not mock.enabled() and not os.getenv(KEY_NAMES[provider], "").strip():
+            st.error(f"Missing API key: {KEY_NAMES[provider]}. "
+                     "Set it in the project root .env, then restart Streamlit.")
+            st.stop()
+        ai_text = f"{issue['title']}\n\n{issue['body']}\n\n{text}"[:ISSUE_TEXT_LIMIT] if issue else text
+        try:
+            with st.spinner("Asking the AI which files this will touch..."):
+                saved["report"] = analyze(repo, ai_text, me=me, base=base, days=int(days), prs=prs,
+                                          provider=provider, model=model)
+        except (OffTopic, ValueError, RuntimeError) as e:
+            st.error(str(e))
+            st.stop()
+    st.session_state["intention"] = saved
 
-    st.session_state["analysis_result"] = (repo_input, report, repo_warnings)
+# My intention (kept in this browser session only, never posted) and what collides with it.
+intent = st.session_state.get("intention")
+if intent and intent["repo"] != repo_input:
+    intent = None
+mine, my_files, my_importers, hits, report = None, [], [], {}, None
+if intent:
+    report = intent["report"]
+    existing = my_issue_card(intent["issue"])
+    if existing:                     # my branch or claim for "#12": that card is me
+        mine, my_files = existing, existing.files
+        my_importers = importers_of(repo, tuple(my_files))
+    else:
+        if report:
+            my_files = [r.path for r in report.rows if r.kind == "predicted"]
+            # Only files that import mine are indirect collisions; "worth checking" files are ones
+            # the AI read and expects to stay unchanged.
+            my_importers = [r.path for r in report.rows if r.kind == "imports a predicted file"]
+        else:                        # someone else's branch or claim for "#12" lists the files
+            my_files = sorted({f for c in others_on(intent["issue"]) for f in c.files})
+            my_importers = importers_of(repo, tuple(my_files))
+        # My own assignment without files is replaced by my card; other people's work stays.
+        cards = [c for c in cards if not (intent["issue"] and c.issue == intent["issue"]
+                                          and diagram.owned_by(c, me))]
+        title = next((i["title"] for i in issues if i["number"] == intent["issue"]), intent["text"])
+        mine = diagram.Card(id="draft", kind="draft", title=title.strip().splitlines()[0] if title.strip() else "you",
+                            author=me or "you", files=my_files, issue=intent["issue"])
+        cards.append(mine)
+    hits = diagram.collisions(cards, mine.id, my_files, my_importers, issue=intent["issue"], me=me)
 
-if "analysis_result" in st.session_state and st.session_state["analysis_result"][0] == repo_input:
-    _, report, saved_warnings = st.session_state["analysis_result"]
-    for w in saved_warnings + report.warnings:
+st.subheader("Who is working on what")
+for w in team_warnings:
+    st.warning(w)
+elements, height = diagram.elements(main_commits, cards, commit_info, mine=mine.id if mine else None, hits=hits)
+selection = team_diagram(key="team_diagram",
+                         data={"elements": elements, "height": height, "scope": repo_input,
+                               "selected": st.session_state.get("team_diagram", {}).get("selected")},
+                         default={"selected": None}, on_selected_change=lambda: None)
+if mine:
+    st.caption("Your intention is on the top row. Red = edits the same files as you; amber = edits files "
+               "that import yours; everything else is dimmed. Hover for details, click a card to see it "
+               "below, double-click to open it on GitHub. Drag to move, scroll to zoom.")
+else:
+    st.caption("Blue = open PR, teal = branch, purple dashed = claimed issue not started, grey dashed = "
+               "assigned issue. Describe what you want to do above to see whose work you would collide "
+               "with. Drag to move, scroll to zoom, hover for details.")
+
+
+def overlap_labels(files, skip_issue):
+    """[(label, author, shared files)] for the claim comment: other work touching `files`."""
+    found = []
+    for c in cards:
+        shared = sorted(set(files) & set(c.files))
+        if c.kind != "draft" and c.issue != skip_issue and shared:
+            found.append((diagram.work_label(c), c.author, shared))
+    return found
+
+
+@st.dialog("Claim issue", width="large")
+def claim_dialog(issue, files_guess, comment_id=0):
+    n = issue["number"]
+    st.markdown(f"**[#{n}]({issue['url']})**")
+    st.text(issue["title"])
+    if not me:
+        st.error("Fill in your GitHub login above (or set GITHUB_TOKEN in .env) first.")
+        return
+    files_key = f"claim_files:{repo_input}:{n}"
+    if files_key not in st.session_state:
+        st.session_state[files_key] = "\n".join(files_guess)
+    listed = st.text_area("Files you expect to touch, one per line. Check and edit the guess.",
+                          key=files_key, height=180)
+    files = [line.strip() for line in listed.splitlines() if line.strip()]
+    overlaps = overlap_labels(files, n)
+    for label, author, shared in overlaps:
+        st.warning(f"{label} ({author}) also edits " + ", ".join(f"`{f}`" for f in shared))
+    body = claim_comments.build(me, files, overlaps)
+    if comment_id:
+        st.caption(f"Saving replaces your claim comment on #{n} (public) with this:")
+    else:
+        st.caption(f"Posting adds this comment to #{n} (public) and assigns {me}:")
+    st.code(body, language="markdown")
+    label = "Update comment" if comment_id else "Post comment and assign me"
+    if st.button(label, type="primary", disabled=not files):
+        try:
+            url, warnings = github.save_claim(*github.parse_url(repo_input), n, body,
+                                              comment_id=comment_id, login=me)
+        except github.WriteError as e:
+            st.error(str(e))
+            return
+        load_team.clear()
+        del st.session_state[files_key]
+        st.session_state["claim_posted"] = (n, url, warnings)
+        st.rerun()
+
+
+def show_intention():
+    st.divider()
+    st.subheader("Your intention")
+    st.text(intent["text"])
+    if report:
+        for w in intent["warnings"] + report.warnings:
+            st.warning(w)
+        label = {"ai": f"AI ({report.provider} · {report.model})", "mock": "MOCK data (AI not called)"}.get(
+            report.source, "keyword matching (not AI)")
+        st.info(f"Predicted files come from **{label}**. They are guesses: check them before acting.")
+    elif mine.kind != "draft":
+        where = "your branch" if mine.commits else f"the claim comment on #{mine.issue}"
+        st.caption(f"Files from {where}.")
+    elif my_files:
+        st.caption(f"Files from other people's work on #{mine.issue} (no AI call).")
+    by_id = {c.id: c for c in cards}
+    # Someone else on my issue first, then same files, then files that import mine.
+    ordered = sorted(hits.items(), key=lambda kv: (not (mine.issue and by_id[kv[0]].issue == mine.issue),
+                                                   kv[1][0] != "direct"))
+    for card_id, (level, shared) in ordered:
+        other = by_id[card_id]
+        if mine.issue and other.issue == mine.issue:
+            where = f"branch `{other.branch}`" if other.branch else diagram.STATUS[other.kind]
+            st.error(f"🔴 #{mine.issue} is already taken by {other.author} ({where}). "
+                     "Talk to them before you start.")
+        elif level == "direct":
+            st.error(f"🔴 {diagram.work_label(other)} ({other.author}) {diagram.hit_text(level, shared)}. "
+                     "Talk to them before you start.")
+        else:
+            st.warning(f"🟠 {diagram.work_label(other)} ({other.author}) {diagram.hit_text(level, shared)}. "
+                       "Your change may break their code.")
+    if report and report.empty:
+        st.error("**No affected files found.** The analysis did not pick any file, so there is "
+                 "nothing to compare with other people's work. Next steps:\n\n"
+                 + "\n".join(f"- {step}" for step in next_steps(report)))
+    elif not hits:
+        st.success("Nobody else is working on these files or on files that import them.")
+    if report and not report.empty:
+        st.html(affected_table(report.rows), unsafe_allow_javascript=True)
+    else:
+        st.markdown("\n".join(f"- `{f}`" for f in my_files))
+
+    issue = next((i for i in issues if i["number"] == intent["issue"]), None)
+    claim_col, clear_col = st.columns([1, 1], width=360)
+    # Claiming is offered only while nobody else has the issue and I have not started a branch;
+    # my existing claim comment is edited in place, never posted twice.
+    if issue and not others_on(issue["number"]) and mine.kind in ("draft", "planned") \
+            and github.parse_url(repo_input):
+        n = issue["number"]
+        if mine.kind == "planned":
+            if claim_col.button(f"Update claim #{n}"):
+                claim_dialog(issue, my_files, comment_id=claims[n].comment_id)
+        elif claim_col.button(f"Claim #{n}", type="primary"):
+            claim_dialog(issue, my_files)
+    if clear_col.button("Clear"):
+        del st.session_state["intention"]
+        st.rerun()
+
+
+def show_card(card):
+    st.divider()
+    # Titles come from other people's PRs and issues: shown as plain text, not markdown.
+    st.text(f"{diagram.work_label(card)}  {card.title}")
+    if card.url.startswith("https://github.com/"):
+        st.markdown(f"[Open on GitHub ↗]({card.url})")
+    st.caption(f"{card.author} · {diagram.STATUS[card.kind]}"
+               + (f" · issue #{card.issue}" if card.issue else "")
+               + (f" · claimed {card.since[:10]}" if card.since else ""))
+    if card.id in hits:
+        text = diagram.hit_text(*hits[card.id])
+        st.warning(text[0].upper() + text[1:])
+    if card.files:
+        st.markdown("\n".join(f"- `{f}`" for f in card.files))
+    elif card.kind == "unknown":
+        st.info("Assigned, but nobody has listed the files yet: no claim comment and no commits.")
+
+
+posted = st.session_state.pop("claim_posted", None)
+if posted:
+    st.success(f"Claimed #{posted[0]}: {posted[1]}")
+    for w in posted[2]:
         st.warning(w)
-    label = {"ai": f"AI ({report.provider} · {report.model})", "mock": "MOCK data (AI not called)"}.get(
-        report.source, "keyword matching (not AI)")
-    st.info(f"Predicted files come from **{label}**. They are guesses: check them before acting.")
 
-    high = [r for r in report.rows if r.risk == "high"]
-    if high:
-        st.subheader("Potential conflicts")
-        for r in high:
-            who = ", ".join(f"{a} on `{b}`" for b, a in r.branches)
-            st.markdown(f"- `{r.path}` is also being edited by {who}. Consider talking to them before you start.")
-
-    st.subheader("Affected files")
-    st.html(affected_table(report.rows), unsafe_allow_javascript=True)
-
-    st.subheader("Impact map")
-    st.caption("Red = someone else's unmerged branch edits it; yellow = others edited it recently; "
-               "dashed arrows = imports.")
-    st.graphviz_chart(to_dot(report))
-
-    with st.expander(f"All unmerged branches by others ({len(report.branches)})"):
-        titles = {f"pr/{p['number']}": p["title"] for p in prs}
-        for b in report.branches:
-            st.markdown(f"- `{b.name}` by {b.author}: {len(b.files)} files  {titles.get(b.name, '')}")
+if intent and mine:
+    show_intention()
+# The clicked card, if it is not my own.
+clicked = next((c for c in cards if c.id == selection.selected), None)
+if clicked is not None and clicked is not mine:
+    show_card(clicked)
