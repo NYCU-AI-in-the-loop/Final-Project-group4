@@ -27,6 +27,10 @@
 ## 2026-11-23 — Code steward: kiki for PR #7
 **What:** kiki was code steward for PR #7 (hansliao2015, first Impact Map prototype), kiki's first review in this repo: approved it on 2026-11-23 and merged it a minute later. The approval had no written comment; one was added on 2026-12-01.
 
+## 2026-11-23 — Walking skeleton: fake the AI, paths only
+**What:** In the walking skeleton (`docs/walking_skeleton.md`, merged PR #7) the AI step was faked with `IMPACTMAP_MOCK=1` in the real model's JSON format, and we cut file contents: the AI saw only file paths and the README.
+**Why:** The pieces could be connected and run end to end without an API key or a secret filter; file contents came later: the secret filter first (#9), then docs (#11) and code (#27).
+
 ## 2026-11-24 — Settings under the title, no sidebar
 **What:** The repo, name, base-branch and day-window inputs move from the sidebar to the main page, between the title caption and the description box (repo on its own row, the other three side by side).
 **Why:** After an analysis, opening or closing the sidebar lagged for a long time, probably because the browser has to lay out the large results (table and graph) again at the new width. Without a sidebar there is nothing to toggle, and the settings sit next to the description, so first-time reviewers don't miss them.
