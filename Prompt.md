@@ -258,3 +258,14 @@ Checked: 49 tests pass; headless AppTest in mock mode: submitting the form rende
 
 **Kept / changed:** kept the selection rule; fixed two selector bugs found while reviewing the picks (a 0-file PR counted as 2–3 files; fastapi tooling PRs not skipped, now the hold-out gitmoji rule). fastapi window moved before 2026-07 because only one new PR was left.
 **Checked:** 86 tests pass; every case list read before any model run; 2 runs per setup (Opus about $8 in total); the key stays in `.env`.
+
+---
+
+## 2026-12-02 — Merge day worksheet `summary`
+
+**Who:** kiki · **Tool / model:** Claude Code, Claude Opus 5.5 · branch `docs/merge-day` · **Related:** DECISIONS.md 2026-12-01 "Merge day"
+
+1. (summarised) Fill in the merge day worksheet afterwards for the merges on 2026-12-01 → AI drafted `docs/merge_day.md` and the DECISIONS entry from the PRs and merge commits.
+
+**Kept / changed:** wrote the team check answers myself.
+**Checked:** PR numbers, merge times and conflicts against GitHub and `git log`.
