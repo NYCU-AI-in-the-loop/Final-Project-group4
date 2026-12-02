@@ -258,3 +258,14 @@ Checked: 49 tests pass; headless AppTest in mock mode: submitting the form rende
 
 **Kept / changed:** kept the selection rule; fixed two selector bugs found while reviewing the picks (a 0-file PR counted as 2–3 files; fastapi tooling PRs not skipped, now the hold-out gitmoji rule). fastapi window moved before 2026-07 because only one new PR was left.
 **Checked:** 86 tests pass; every case list read before any model run; 2 runs per setup (Opus about $8 in total); the key stays in `.env`.
+
+---
+
+## 2026-12-01 — Walking skeleton worksheet `summary`
+
+**Who:** kiki · **Tool / model:** Claude Code, Claude Opus 5.5 · branch `docs/walking-skeleton` · **Related:** merged PR #7
+
+1. (summarised) Fill in the walking skeleton worksheet afterwards from our session notes and the PRs → AI drafted `docs/walking_skeleton.md`.
+
+**Kept / changed:** kept Part 1 and the path as we wrote them; rewrote the team check.
+**Checked:** PR numbers and authors against GitHub.
