@@ -17,7 +17,7 @@ from impactmap.plan import Task
 from impactmap.predictor import KEY_NAMES, OffTopic, resolve_model
 
 STATUS_COLORS = {"done": "#2e7d32", "in progress": "#1565c0", "waiting": "#ef6c00", "not started": "#9e9e9e"}
-EXAMPLE = Task("T1", "Planning page", "Hans", date(2026, 12, 13), date(2026, 12, 15),
+EXAMPLE = Task("T1", "Planning page", "octocat", date(2026, 12, 13), date(2026, 12, 15),
                branch="t1-planning-page", files=["impactmap/plan.py"])
 
 
@@ -82,11 +82,24 @@ def _predict_files(repo, base, prs, me, title):
                                            "warnings": report.warnings}
 
 
-def _add_task(tasks, status, repo, base, prs, me):
+def _copy_issue_title(titles):
+    """Picking an issue puts its title in the task box (still editable)."""
+    number = st.session_state["plan_issue"]
+    if number:
+        st.session_state["plan_title"] = titles[number]
+
+
+def _add_task(tasks, status, repo, base, prs, me, issues):
     st.subheader("Add a task")
+    issue = 0
+    if issues:
+        issue_titles = {i["number"]: i["title"] for i in issues}
+        issue = st.selectbox("Issue (optional)", [0, *issue_titles], key="plan_issue",
+                             format_func=lambda n: f"#{n} {issue_titles[n]}" if n else "No issue",
+                             on_change=_copy_issue_title, args=(issue_titles,))
     title_col, owner_col = st.columns(2)
-    title = title_col.text_input("Task", placeholder="e.g. Draw dependency arrows on the timeline")
-    owner = owner_col.text_input("Owner", value=me)
+    title = title_col.text_input("Task", key="plan_title", placeholder="e.g. Draw dependency arrows on the timeline")
+    owner = owner_col.text_input("Owner (GitHub login)", value=me)
     # Set before the files box is drawn in this run, so the box shows the prediction.
     if st.button("Predict files with AI", disabled=not title.strip(),
                  help="Runs the same analysis as the Analysis view on the task text."):
@@ -115,7 +128,8 @@ def _add_task(tasks, status, repo, base, prs, me):
     after = after_col.multiselect("After", list(titles), default=after_default,
                                   format_func=lambda i: f"{i} {titles[i]}")
     task_id = plan.next_id(tasks)
-    branch = st.text_input("Branch", value=plan.branch_name(task_id, title))
+    # With an issue, the branch starts with its number so the Analysis view links them ("30-add-export").
+    branch = st.text_input("Branch", value=plan.branch_name(str(issue) if issue else task_id, title))
 
     if not title.strip() or not owner.strip():
         st.caption("Fill in the task and its owner to get the section for PLAN.md.")
@@ -124,14 +138,14 @@ def _add_task(tasks, status, repo, base, prs, me):
         st.error("End is before Start.")
         return
     section = plan.entry(Task(task_id, title.strip(), owner.strip(), start, end, branch=branch.strip(),
-                              after=after, files=files))
+                              after=after, files=files, issue=issue))
     st.caption("Nothing is written to the repository. Give this to your coding agent, "
                f"or add the section to {plan.PLAN_FILE} yourself:")
     st.code(f"Add this section to the end of {plan.PLAN_FILE} on a new branch and open a pull request:\n\n"
             + section, language="markdown")
 
 
-def show(repo, base, prs, me=""):
+def show(repo, base, prs, me="", issues=()):
     st.subheader("Team plan")
     st.caption(f"Tasks from {plan.PLAN_FILE} on `{base}`. Status comes from git: a branch means in progress, "
                "a merged pull request means done.")
@@ -148,4 +162,4 @@ def show(repo, base, prs, me=""):
         if tasks:
             st.altair_chart(timeline(tasks, status, date.today()), width="stretch")
             _task_table(tasks, status)
-    _add_task(tasks, status, repo, base, prs, me)
+    _add_task(tasks, status, repo, base, prs, me, issues)

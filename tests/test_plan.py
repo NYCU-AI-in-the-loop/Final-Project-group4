@@ -225,3 +225,21 @@ def test_ui_predict_files_fills_the_box_and_the_overlap_follows(monkeypatch, rep
     warnings = [w.value for w in app.warning]
     assert any('made/up' in w for w in warnings) and any('T3' in w for w in warnings)
     assert '**After:** T3' in app.code[0].value
+
+
+def _plan_view(repo, issues):
+    from impactmap import planning_page
+    planning_page.show(repo, "main", [], "hans", issues=issues)
+
+
+def test_ui_picking_an_issue_fills_the_task_and_links_the_branch_and_section(repo):
+    from streamlit.testing.v1 import AppTest
+    issues = [{"number": 30, "title": "Add export to CSV"}]
+    app = AppTest.from_function(_plan_view, args=(str(repo), issues), default_timeout=30).run()
+    next(s for s in app.selectbox if s.label == 'Issue (optional)').set_value(30).run()
+    assert not app.exception
+    assert next(t for t in app.text_input if t.label == 'Task').value == 'Add export to CSV'
+    assert next(t for t in app.text_input if t.label == 'Branch').value == '30-add-export-to-csv'
+    section = app.code[0].value
+    assert '**Owner:** hans' in section and '**Issue:** #30' in section
+    assert '**Branch:** 30-add-export-to-csv' in section

@@ -193,7 +193,7 @@ if repo_error:
 st.caption(f"`{repo_input}` · {len(prs)} open PRs loaded as in-flight work" if prs else
            f"`{repo_input}` · local path: run `git fetch` there first so teammates' branches are up to date.")
 if view == "Plan":
-    planning_page.show(repo, base, prs, me)
+    planning_page.show(repo, base, prs, me, issues=load_team(repo_input)[0])
     st.stop()
 
 ISSUE_TEXT_LIMIT = 4000   # characters of an issue sent to the AI
