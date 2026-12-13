@@ -186,3 +186,42 @@ def test_ui_plan_view_shows_the_plan_and_writes_a_section_after_overlapping_task
     assert '## T4 — Draw arrows' in section
     assert '**Owner:** hans' in section
     assert '**Start:** 2026-12-16' in section and '**After:** T3' in section
+
+
+def test_ui_predict_files_fills_the_box_and_the_overlap_follows(monkeypatch, repo):
+    import dotenv
+    from streamlit.testing.v1 import AppTest
+    from impactmap import github, planning_page
+    from impactmap.analyze import ImpactRow, Report
+    monkeypatch.setattr(dotenv, 'load_dotenv', lambda *a, **k: None)
+    monkeypatch.setattr(github, 'open_issues', lambda owner, name: [])
+    monkeypatch.setattr(github, 'current_login', lambda: 'hans')
+    monkeypatch.delenv('IMPACTMAP_MOCK', raising=False)
+    monkeypatch.delenv('OPENAI_API_KEY', raising=False)
+    monkeypatch.setenv('AI_PROVIDER', 'openai')
+    monkeypatch.setenv('ANTHROPIC_API_KEY', 'test-placeholder')
+    calls = []
+
+    def fake_analyze(repo_path, text, **kwargs):
+        calls.append((text, kwargs))
+        rows = [ImpactRow('impactmap/plan.py', 'predicted', 'r', 0.9, 'ai', [], [], []),
+                ImpactRow('README.md', 'worth checking', 'r', 0.4, 'ai', [], [], [])]
+        return Report(rows, [], [], 'ai', warnings=['Dropped made/up.py: not in the repository.'],
+                      provider='claude', model='claude-haiku-5-5')
+    monkeypatch.setattr(planning_page, 'analyze', fake_analyze)
+
+    app = AppTest.from_file('../app.py', default_timeout=30).run()
+    app.text_input[0].input(str(repo)).run()
+    app.segmented_control[0].set_value('Plan').run()
+    predict = next(b for b in app.button if b.label == 'Predict files with AI')
+    assert predict.disabled                       # nothing to predict from yet
+    next(t for t in app.text_input if t.label == 'Task').input('Draw arrows').run()
+    next(b for b in app.button if b.label == 'Predict files with AI').click().run()
+    assert not app.exception
+    assert calls[0][0] == 'Draw arrows' and calls[0][1]['provider'] == 'claude'   # the one with a key
+    files = next(t for t in app.text_area if t.label.startswith('Files'))
+    assert files.value == 'impactmap/plan.py'     # only files it will edit, not "worth checking"
+    assert any('1 file predicted by ai, claude claude-haiku-5-5' in c.value for c in app.caption)
+    warnings = [w.value for w in app.warning]
+    assert any('made/up' in w for w in warnings) and any('T3' in w for w in warnings)
+    assert '**After:** T3' in app.code[0].value

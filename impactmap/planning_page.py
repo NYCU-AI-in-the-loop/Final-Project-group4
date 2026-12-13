@@ -3,6 +3,7 @@
 Nothing here writes to the repository: the form shows the section to add, and the person adds it
 (or asks their coding agent to) through a normal pull request.
 """
+import os
 import re
 from datetime import date
 
@@ -10,8 +11,10 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
-from impactmap import plan
+from impactmap import mock, plan
+from impactmap.analyze import analyze
 from impactmap.plan import Task
+from impactmap.predictor import KEY_NAMES, OffTopic, resolve_model
 
 STATUS_COLORS = {"done": "#2e7d32", "in progress": "#1565c0", "waiting": "#ef6c00", "not started": "#9e9e9e"}
 EXAMPLE = Task("T1", "Planning page", "Hans", date(2026, 12, 13), date(2026, 12, 15),
@@ -50,12 +53,52 @@ def _task_table(tasks, status):
                    "files": ", ".join(t.files)} for t in tasks], hide_index=True)
 
 
-def _add_task(tasks, status, me):
+def _provider():
+    """(provider, model) to ask, preferring AI_PROVIDER when its key is set; None when no key is set."""
+    provider, model = resolve_model()
+    if mock.enabled() or os.getenv(KEY_NAMES[provider], "").strip():
+        return provider, model
+    with_key = [p for p, name in KEY_NAMES.items() if os.getenv(name, "").strip()]
+    return resolve_model(with_key[0]) if with_key else None
+
+
+def _predict_files(repo, base, prs, me, title):
+    """Ask the AI (the same analysis as the Analysis view) and put its files into the files box."""
+    try:
+        chosen = _provider()
+        if not chosen:
+            st.error("Missing API key: set OPENAI_API_KEY or ANTHROPIC_API_KEY in .env, then restart Streamlit.")
+            return
+        provider, model = chosen
+        with st.spinner("Asking the AI which files this task will touch..."):
+            report = analyze(repo, title, me=me, base=base, prs=prs, provider=provider, model=model)
+    except (OffTopic, ValueError, RuntimeError) as e:
+        st.error(str(e))
+        return
+    files = [r.path for r in report.rows if r.kind == "predicted"]
+    st.session_state["plan_files"] = "\n".join(files)
+    by = report.source + (f", {report.provider} {report.model}" if report.provider else "")
+    st.session_state["plan_prediction"] = {"title": title, "by": by, "count": len(files),
+                                           "warnings": report.warnings}
+
+
+def _add_task(tasks, status, repo, base, prs, me):
     st.subheader("Add a task")
     title_col, owner_col = st.columns(2)
     title = title_col.text_input("Task", placeholder="e.g. Draw dependency arrows on the timeline")
     owner = owner_col.text_input("Owner", value=me)
-    files_text = st.text_area("Files it will change, one per line", placeholder="impactmap/plan.py")
+    # Set before the files box is drawn in this run, so the box shows the prediction.
+    if st.button("Predict files with AI", disabled=not title.strip(),
+                 help="Runs the same analysis as the Analysis view on the task text."):
+        _predict_files(repo, base, prs, me, title.strip())
+    predicted = st.session_state.get("plan_prediction")
+    if predicted and predicted["title"] == title.strip():
+        n = predicted["count"]
+        st.caption(f"{n} file{'' if n == 1 else 's'} predicted by {predicted['by']}. Check and edit them below.")
+        for w in predicted["warnings"]:
+            st.warning(_md(w))
+    files_text = st.text_area("Files it will change, one per line", key="plan_files",
+                              placeholder="impactmap/plan.py")
     files = [f.strip(" `") for f in re.split(r"[\n,]+", files_text) if f.strip(" `")]
 
     # Same files as an unfinished task: start after it. The dates and After list are only defaults.
@@ -105,4 +148,4 @@ def show(repo, base, prs, me=""):
         if tasks:
             st.altair_chart(timeline(tasks, status, date.today()), width="stretch")
             _task_table(tasks, status)
-    _add_task(tasks, status, me)
+    _add_task(tasks, status, repo, base, prs, me)
