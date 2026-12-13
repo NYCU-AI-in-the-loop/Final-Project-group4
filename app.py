@@ -18,7 +18,8 @@ from impactmap import planning_page
 
 load_dotenv(Path(__file__).resolve().parent / ".env")
 
-DEFAULT_REPO = "https://github.com/fastapi/full-stack-fastapi-template"
+# IMPACTMAP_REPO / IMPACTMAP_BASE only change what the fields start with (e.g. a local clone for testing).
+DEFAULT_REPO = os.getenv("IMPACTMAP_REPO") or "https://github.com/fastapi/full-stack-fastapi-template"
 
 
 @st.cache_data(ttl=600, show_spinner="Cloning / updating repository and fetching open PRs...")
@@ -182,7 +183,7 @@ with st.expander("Repository and settings", expanded=True):
     if not repo_error:
         col_me, col_base, col_days = st.columns(3)
         me = col_me.text_input("Your GitHub login (excluded from warnings)", value=my_login())
-        base = col_base.text_input("Base branch", value=repo_scan.default_base(repo))
+        base = col_base.text_input("Base branch", value=os.getenv("IMPACTMAP_BASE") or repo_scan.default_base(repo))
         days = col_days.number_input("Recent-author window (days)", 7, 365, 90)
         # What is in effect now, next to the login: one typed but not applied with Enter shows the old one.
         st.caption(identity.describe(me, also_me, fmt=md_code))
