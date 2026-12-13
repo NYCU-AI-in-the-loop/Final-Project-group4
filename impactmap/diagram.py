@@ -13,7 +13,7 @@ with no intention the board is neutral; with one, it marks the cards that collid
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
-from . import repo_scan
+from . import identity, repo_scan
 from .github import link_issues
 
 MAIN_COMMITS = 5      # commits of the base branch shown
@@ -49,6 +49,7 @@ class Card:
     fork: str = ""            # base commit the branch started from ("" = not started)
     commits: list = field(default_factory=list)
     since: str = ""           # when the claim comment was last updated (ISO time)
+    email: str = ""           # a branch without a PR: email of its last commit's author
 
 
 def cards(repo, base, prs, issues, claims, branches, history=None):
@@ -77,7 +78,7 @@ def cards(repo, base, prs, issues, claims, branches, history=None):
                            issue=issue, branch=pr["branch"] if pr else b.name.removeprefix("origin/"),
                            pr=pr["number"] if pr else 0,
                            url=pr.get("url", "") if pr else issue_url.get(issue, ""),
-                           fork=fork, commits=commits))
+                           fork=fork, commits=commits, email="" if pr else b.email))
 
     started = {c.issue for c in result if c.issue}
     for issue in issues:
@@ -94,27 +95,29 @@ def cards(repo, base, prs, issues, claims, branches, history=None):
     return result
 
 
-def owned_by(card, login):
+def owned_by(card, login, emails=()):
     """Whether `login` is the card's author or one of its assignees (case-insensitive).
 
-    Branches without a PR carry the git author name, which may differ from the login: such a
-    branch counts as someone else's, so the worst case is a warning about my own work.
+    A branch without a PR carries the git author name and email instead: it is mine only when
+    identity.is_me() says so (name equal to the login, my noreply email, or an email I picked).
     """
-    return bool(login) and login.lower() in {a.strip().lower() for a in card.author.split(",")}
+    if login and login.lower() in {a.strip().lower() for a in card.author.split(",")}:
+        return True
+    return bool(card.email) and identity.is_me(card.author, card.email, login, emails)
 
 
-def collisions(all_cards, mine_id, files, importers, issue=0, me=""):
+def collisions(all_cards, mine_id, files, importers, issue=0, me="", emails=()):
     """{card id: (level, files)} for cards that collide with my intention.
 
     "direct": the card edits a file I will edit, or is other work on my `issue` (then the files
     may be empty: someone is assigned but listed none). "indirect": it edits a file that imports
-    one of mine, so my change can break it without a merge conflict. My own other work (`me`)
-    is left out.
+    one of mine, so my change can break it without a merge conflict. My own other work (`me`,
+    `emails`: see owned_by) is left out.
     """
     mine, near = set(files), set(importers) - set(files)
     hits = {}
     for card in all_cards:
-        if card.id == mine_id or owned_by(card, me):
+        if card.id == mine_id or owned_by(card, me, emails):
             continue
         if issue and card.issue == issue:
             hits[card.id] = ("direct", sorted(mine & set(card.files)))

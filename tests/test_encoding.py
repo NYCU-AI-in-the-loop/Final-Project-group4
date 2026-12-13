@@ -58,12 +58,12 @@ def repo(tmp_path):
 def test_authors_and_paths(repo):
     assert evaluate("repo_scan.list_files(repo)", repo) == FILES
     assert evaluate("{p: dict(c) for p, c in repo_scan.recent_authors(repo).items()}", repo) == {
-        p: {"何錦鵬": 1} for p in FILES}
+        p: {("何錦鵬", "何錦鵬@x"): 1} for p in FILES}
 
 
 def test_branches_codeowners_and_imports(repo):
-    assert evaluate("[(b.name, b.author, b.files) for b in repo_scan.in_flight_branches(repo, 'main')]", repo) == [
-        ("jose-login", "José", ["app.py", "登入.py"])]
+    assert evaluate("[(b.name, b.author, b.files, b.email) for b in repo_scan.in_flight_branches(repo, 'main')]",
+                    repo) == [("jose-login", "José", ["app.py", "登入.py"], "josé@x")]
     assert evaluate("repo_scan.read_codeowners(repo)", repo) == [("/登入.py", ["@login-team"])]
     assert evaluate("repo_scan.import_graph(repo, repo_scan.list_files(repo))['app.py']", repo) == {"登入.py"}
 
@@ -81,7 +81,7 @@ def test_git_error_is_still_a_runtime_error(repo):
 
 def test_git_config_cannot_change_the_output_encoding(repo):
     run(repo, "config", "i18n.logOutputEncoding", "big5")
-    assert evaluate("list(repo_scan.recent_authors(repo)['app.py'])", repo) == ["何錦鵬"]
+    assert evaluate("list(repo_scan.recent_authors(repo)['app.py'])", repo) == [("何錦鵬", "何錦鵬@x")]
 
 
 def test_undecodable_bytes_do_not_crash(repo):
@@ -90,7 +90,7 @@ def test_undecodable_bytes_do_not_crash(repo):
     sha = subprocess.run(["git", "-C", str(repo), "hash-object", "-t", "commit", "-w", "--stdin"],
                          input=raw.replace("何錦鵬".encode(), b"Jos\xe9"), capture_output=True, check=True).stdout
     run(repo, "update-ref", "refs/heads/main", sha.decode().strip())
-    assert evaluate("list(repo_scan.recent_authors(repo)['app.py'])", repo) == ["Jos�"]
+    assert evaluate("list(repo_scan.recent_authors(repo)['app.py'])", repo) == [("Jos�", "jos�@x")]
 
 
 def test_cli_prints_names_the_output_encoding_lacks(repo):
