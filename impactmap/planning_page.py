@@ -1,0 +1,108 @@
+"""The Plan view: a timeline drawn from PLAN.md, and a form that writes the section for a new task.
+
+Nothing here writes to the repository: the form shows the section to add, and the person adds it
+(or asks their coding agent to) through a normal pull request.
+"""
+import re
+from datetime import date
+
+import altair as alt
+import pandas as pd
+import streamlit as st
+
+from impactmap import plan
+from impactmap.plan import Task
+
+STATUS_COLORS = {"done": "#2e7d32", "in progress": "#1565c0", "waiting": "#ef6c00", "not started": "#9e9e9e"}
+EXAMPLE = Task("T1", "Planning page", "Hans", date(2026, 12, 13), date(2026, 12, 15),
+               branch="t1-planning-page", files=["impactmap/plan.py"])
+
+
+def _md(text):
+    """Text from PLAN.md shown literally inside markdown."""
+    return re.sub(r"([\\`*_{}\[\]()#+\-.!|<>~])", r"\\\1", str(text))
+
+
+def timeline(tasks, status, today):
+    """One bar per task from Start to the end of its End day, grouped by owner, coloured by status."""
+    rows = [{"task": f"{t.id} {t.title}", "owner": t.owner, "start": t.start.isoformat(),
+             "end": (pd.Timestamp(t.end) + pd.Timedelta(days=1)).date().isoformat(),
+             "dates": f"{t.start:%m/%d} – {t.end:%m/%d}", "status": status[t.id],
+             "after": ", ".join(t.after)} for t in tasks]
+    order = [r["task"] for r in sorted(rows, key=lambda r: (r["owner"], r["start"]))]
+    bars = alt.Chart(pd.DataFrame(rows)).mark_bar(cornerRadius=3, height=18).encode(
+        x=alt.X("start:T", title=None, axis=alt.Axis(format="%m/%d", tickCount="day")),
+        x2="end:T",
+        y=alt.Y("task:N", sort=order, title=None, axis=alt.Axis(labelLimit=260)),
+        color=alt.Color("status:N", title=None, legend=alt.Legend(orient="top"),
+                        scale=alt.Scale(domain=list(STATUS_COLORS), range=list(STATUS_COLORS.values()))),
+        tooltip=["task", "owner", "dates", "status", "after"])
+    owners = bars.mark_text(align="left", dx=6, color="gray").encode(
+        x="end:T", text="owner:N", color=alt.value("gray"))
+    now = alt.Chart(pd.DataFrame([{"today": today.isoformat()}])).mark_rule(
+        strokeDash=[4, 4], color="red").encode(x="today:T")
+    return (bars + owners + now).properties(height=36 * len(rows) + 40)
+
+
+def _task_table(tasks, status):
+    st.dataframe([{"id": t.id, "task": t.title, "owner": t.owner, "start": t.start, "end": t.end,
+                   "status": status[t.id], "after": ", ".join(t.after), "branch": t.branch,
+                   "files": ", ".join(t.files)} for t in tasks], hide_index=True)
+
+
+def _add_task(tasks, status, me):
+    st.subheader("Add a task")
+    title_col, owner_col = st.columns(2)
+    title = title_col.text_input("Task", placeholder="e.g. Draw dependency arrows on the timeline")
+    owner = owner_col.text_input("Owner", value=me)
+    files_text = st.text_area("Files it will change, one per line", placeholder="impactmap/plan.py")
+    files = [f.strip(" `") for f in re.split(r"[\n,]+", files_text) if f.strip(" `")]
+
+    # Same files as an unfinished task: start after it. The dates and After list are only defaults.
+    found = plan.overlaps(tasks, status, files)
+    if found:
+        lines = [f"- **{_md(t.id)}** {_md(t.title)} ({_md(t.owner)}, ends {t.end:%m/%d}, {status[t.id]}): "
+                 + ", ".join(f"`{f}`" for f in shared) for t, shared in found]
+        st.warning("These tasks change the same files, so this one starts after them:\n" + "\n".join(lines))
+    start_default, after_default = plan.suggestion(found) or (date.today(), [])
+    titles = {t.id: t.title for t in tasks}
+    start_col, end_col, after_col = st.columns(3)
+    start = start_col.date_input("Start", value=start_default)
+    end = end_col.date_input("End", value=start_default)
+    after = after_col.multiselect("After", list(titles), default=after_default,
+                                  format_func=lambda i: f"{i} {titles[i]}")
+    task_id = plan.next_id(tasks)
+    branch = st.text_input("Branch", value=plan.branch_name(task_id, title))
+
+    if not title.strip() or not owner.strip():
+        st.caption("Fill in the task and its owner to get the section for PLAN.md.")
+        return
+    if end < start:
+        st.error("End is before Start.")
+        return
+    section = plan.entry(Task(task_id, title.strip(), owner.strip(), start, end, branch=branch.strip(),
+                              after=after, files=files))
+    st.caption("Nothing is written to the repository. Give this to your coding agent, "
+               f"or add the section to {plan.PLAN_FILE} yourself:")
+    st.code(f"Add this section to the end of {plan.PLAN_FILE} on a new branch and open a pull request:\n\n"
+            + section, language="markdown")
+
+
+def show(repo, base, prs, me=""):
+    st.subheader("Team plan")
+    st.caption(f"Tasks from {plan.PLAN_FILE} on `{base}`. Status comes from git: a branch means in progress, "
+               "a merged pull request means done.")
+    loaded = plan.read(repo, base)
+    if loaded is None:
+        st.info(f"`{base}` has no {plan.PLAN_FILE} yet. Add one with a section per task, for example:")
+        st.code(plan.entry(EXAMPLE), language="markdown")
+        tasks, status = [], {}
+    else:
+        tasks, warnings = loaded
+        for w in warnings:
+            st.warning(_md(w))
+        status = plan.statuses(repo, base, tasks, prs)
+        if tasks:
+            st.altair_chart(timeline(tasks, status, date.today()), width="stretch")
+            _task_table(tasks, status)
+    _add_task(tasks, status, me)

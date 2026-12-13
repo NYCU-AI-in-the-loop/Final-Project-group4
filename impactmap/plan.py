@@ -1,0 +1,178 @@
+"""The team plan: tasks written in PLAN.md on the base branch, their status read from git.
+
+PLAN.md holds what people decide (who does what, when, after which task, in which files); whether a
+task has started or is done is never written there, it comes from its branch. One section per task:
+
+    ## T3 — Dependency arrows
+    **Owner:** Sheng-Wei
+    **Start:** 2026-12-15
+    **End:** 2026-12-16
+    **Branch:** t3-dependency-arrows
+    **After:** T1
+    **Files:** `impactmap/plan.py`
+    **Issue:** #41
+
+Only Owner, Start and End are required; other lines in a section are free text and are ignored.
+"""
+import re
+import subprocess
+from dataclasses import dataclass, field
+from datetime import date
+
+from impactmap.repo_scan import git
+
+PLAN_FILE = "PLAN.md"
+HEADING_RE = re.compile(r"^##\s+(\S+)\s+[—–-]+\s+(.+?)\s*$")
+FIELD_RE = re.compile(r"^\*\*(\w+):\*\*\s*(.*?)\s*$")
+# "Merge pull request #40 from org/feat/x" (GitHub) or "Merge branch 'feat/x'" (git merge).
+MERGE_RE = re.compile(r"^Merge (?:pull request #\d+ from [^/\s]+/(\S+)|branch '([^']+)')")
+
+
+@dataclass
+class Task:
+    id: str
+    title: str
+    owner: str
+    start: date
+    end: date
+    branch: str = ""
+    after: list = field(default_factory=list)
+    files: list = field(default_factory=list)
+    issue: int = 0
+
+
+def _items(value):
+    return [v.strip(" `") for v in re.split(r"[,\s]+", value) if v.strip(" `")]
+
+
+def _sections(text):
+    """(id, title, {field: value}) per `## ` heading, skipping fenced code blocks."""
+    sections, fence = [], False
+    for line in text.splitlines():
+        if line.lstrip().startswith("```"):
+            fence = not fence
+            continue
+        if fence:
+            continue
+        heading = HEADING_RE.match(line)
+        if heading:
+            sections.append((heading[1], heading[2], {}))
+            continue
+        found = FIELD_RE.match(line.lstrip("- "))
+        if found and sections:
+            sections[-1][2][found[1].lower()] = found[2]
+    return sections
+
+
+def parse(text):
+    """(tasks, warnings). A task with a problem is left out and named in a warning; the rest are kept."""
+    tasks, warnings = [], []
+    for tid, title, fields in _sections(text):
+        missing = [name for name in ("Owner", "Start", "End") if not fields.get(name.lower())]
+        if missing:
+            warnings.append(f"{tid}: missing {', '.join(missing)}; left out.")
+            continue
+        try:
+            start, end = date.fromisoformat(fields["start"]), date.fromisoformat(fields["end"])
+        except ValueError:
+            warnings.append(f"{tid}: dates must look like 2026-12-15, got {fields['start']!r} and "
+                            f"{fields['end']!r}; left out.")
+            continue
+        if end < start:
+            warnings.append(f"{tid}: End is before Start; left out.")
+            continue
+        if any(t.id == tid for t in tasks):
+            warnings.append(f"{tid}: a second task with this id; left out.")
+            continue
+        issue = re.sub(r"\D", "", fields.get("issue", ""))
+        tasks.append(Task(tid, title, fields["owner"], start, end, branch=fields.get("branch", ""),
+                          after=_items(fields.get("after", "")), files=_items(fields.get("files", "")),
+                          issue=int(issue) if issue else 0))
+    ids = {t.id for t in tasks}
+    for t in tasks:
+        unknown = [a for a in t.after if a not in ids or a == t.id]
+        if unknown:
+            warnings.append(f"{t.id}: After names {', '.join(unknown)}, not another task in the plan; ignored.")
+            t.after = [a for a in t.after if a not in unknown]
+    return tasks, warnings
+
+
+def entry(task):
+    """The PLAN.md section for `task`; parse() reads it back unchanged."""
+    lines = [f"## {task.id} — {' '.join(task.title.split())}", f"**Owner:** {task.owner}",
+             f"**Start:** {task.start.isoformat()}", f"**End:** {task.end.isoformat()}"]
+    if task.branch:
+        lines.append(f"**Branch:** {task.branch}")
+    if task.after:
+        lines.append(f"**After:** {', '.join(task.after)}")
+    if task.files:
+        lines.append(f"**Files:** {', '.join(f'`{f}`' for f in task.files)}")
+    if task.issue:
+        lines.append(f"**Issue:** #{task.issue}")
+    return "\n".join(lines) + "\n"
+
+
+def next_id(tasks):
+    numbers = [int(t.id[1:]) for t in tasks if re.fullmatch(r"T\d+", t.id)]
+    return f"T{max(numbers, default=0) + 1}"
+
+
+def branch_name(task_id, title):
+    words = re.findall(r"[a-z0-9]+", title.lower())
+    return "-".join([task_id.lower(), *words])
+
+
+def read(repo, base):
+    """(tasks, warnings) from PLAN.md as committed on `base`, or None when `base` has no PLAN.md."""
+    if subprocess.run(["git", "-C", str(repo), "cat-file", "-e", f"{base}:{PLAN_FILE}"],
+                      capture_output=True).returncode != 0:
+        return None
+    return parse(git(repo, "show", f"{base}:{PLAN_FILE}"))
+
+
+def statuses(repo, base, tasks, prs=()):
+    """{task id: "done" | "in progress" | "waiting" | "not started"}, from git only.
+
+    done: a merge commit on `base` names the task's branch (a deleted branch still counts).
+    in progress: the branch exists here, or an open pull request comes from it.
+    waiting: not started, and a task it is After is not done yet.
+    """
+    merged = set()
+    for subject in git(repo, "log", "--merges", "--format=%s", base).splitlines():
+        found = MERGE_RE.match(subject)
+        if found:
+            merged.add(found[1] or found[2])
+    refs = git(repo, "for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes").split()
+    existing = {r.removeprefix("refs/heads/") for r in refs if r.startswith("refs/heads/")}
+    existing |= {r.removeprefix("refs/remotes/").split("/", 1)[-1] for r in refs if r.startswith("refs/remotes/")}
+    existing |= {p["branch"] for p in prs}
+
+    status = {}
+    for t in tasks:
+        if t.branch and t.branch in merged:
+            status[t.id] = "done"
+        elif t.branch and t.branch in existing:
+            status[t.id] = "in progress"
+        else:
+            status[t.id] = "not started"
+    for t in tasks:
+        if status[t.id] == "not started" and any(status[a] != "done" for a in t.after):
+            status[t.id] = "waiting"
+    return status
+
+
+def overlaps(tasks, status, files):
+    """[(task, files it shares with `files`)] for tasks not done yet, in plan order."""
+    found = []
+    for t in tasks:
+        shared = [f for f in files if f in t.files]
+        if shared and status.get(t.id) != "done":
+            found.append((t, shared))
+    return found
+
+
+def suggestion(found):
+    """(start, after ids) that puts a new task behind every overlapping task; None if nothing overlaps."""
+    if not found:
+        return None
+    return max(t.end for t, _ in found), [t.id for t, _ in found]

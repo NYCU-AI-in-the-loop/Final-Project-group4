@@ -14,6 +14,7 @@ from impactmap.analyze import analyze, for_user, next_steps
 from impactmap.predictor import OffTopic, resolve_model, KEY_NAMES
 from impactmap.model_picker import model_picker
 from impactmap.team_diagram import team_diagram
+from impactmap import planning_page
 
 load_dotenv(Path(__file__).resolve().parent / ".env")
 
@@ -151,6 +152,10 @@ def affected_table(rows):
 st.set_page_config(page_title="Impact Map", layout="wide")
 st.title("Impact Map")
 st.caption("Before you start, see who is touching the same code.")
+# Two views of the same repository. Not pages in the sidebar (see the settings note below); the
+# choice is kept in the URL (?view=Plan), so a link opens the plan directly.
+view = st.segmented_control("View", ["Analysis", "Plan"], default="Analysis", required=True, key="view",
+                            bind="query-params", label_visibility="collapsed")
 
 available_providers = [p for p, name in KEY_NAMES.items() if os.getenv(name, "").strip()]
 if not mock.enabled():
@@ -186,6 +191,9 @@ if repo_error:
     st.stop()
 st.caption(f"`{repo_input}` · {len(prs)} open PRs loaded as in-flight work" if prs else
            f"`{repo_input}` · local path: run `git fetch` there first so teammates' branches are up to date.")
+if view == "Plan":
+    planning_page.show(repo, base, prs, me)
+    st.stop()
 
 ISSUE_TEXT_LIMIT = 4000   # characters of an issue sent to the AI
 MAX_ISSUE_HINTS = 6
