@@ -1,7 +1,8 @@
-"""The Plan view: a timeline drawn from PLAN.md, and a form that writes the section for a new task.
+"""The Plan view: a timeline drawn from PLAN.md, and a form that adds draft tasks to it.
 
-Nothing here writes to the repository: the form shows the section to add, and the person adds it
-(or asks their coding agent to) through a normal pull request.
+Nothing here writes to the repository. Drafts live in this browser session only (dashed on the
+timeline), so anyone can try the page; publishing is copying their sections into PLAN.md through a
+normal pull request, by hand or by a coding agent.
 """
 import os
 import re
@@ -16,7 +17,9 @@ from impactmap.analyze import analyze
 from impactmap.plan import Task
 from impactmap.predictor import KEY_NAMES, OffTopic, resolve_model
 
-STATUS_COLORS = {"done": "#2e7d32", "in progress": "#1565c0", "waiting": "#ef6c00", "not started": "#9e9e9e"}
+STATUS_COLORS = {"done": "#2e7d32", "in progress": "#1565c0", "waiting": "#ef6c00", "not started": "#9e9e9e",
+                 "draft": "#8e24aa"}
+DRAFT = "datum.status == 'draft'"
 EXAMPLE = Task("T1", "Planning page", "octocat", date(2026, 12, 13), date(2026, 12, 15),
                branch="t1-planning-page", files=["impactmap/plan.py"])
 
@@ -32,13 +35,19 @@ def timeline(tasks, status, today):
              "end": (pd.Timestamp(t.end) + pd.Timedelta(days=1)).date().isoformat(),
              "dates": f"{t.start:%m/%d} – {t.end:%m/%d}", "status": status[t.id],
              "after": ", ".join(t.after)} for t in tasks]
-    order = [r["task"] for r in sorted(rows, key=lambda r: (r["owner"], r["start"]))]
-    bars = alt.Chart(pd.DataFrame(rows)).mark_bar(cornerRadius=3, height=18).encode(
+    # Plan tasks by owner and start; drafts at the bottom in the order they were added.
+    planned = sorted((r for r in rows if r["status"] != "draft"), key=lambda r: (r["owner"], r["start"]))
+    order = [r["task"] for r in planned] + [r["task"] for r in rows if r["status"] == "draft"]
+    scale = alt.Scale(domain=list(STATUS_COLORS), range=list(STATUS_COLORS.values()))
+    # Drafts are dashed outlines with a pale fill: planned in this session, not in PLAN.md.
+    bars = alt.Chart(pd.DataFrame(rows)).mark_bar(cornerRadius=3, height=18, strokeWidth=2).encode(
         x=alt.X("start:T", title=None, axis=alt.Axis(format="%m/%d", tickCount="day")),
         x2="end:T",
         y=alt.Y("task:N", sort=order, title=None, axis=alt.Axis(labelLimit=260)),
-        color=alt.Color("status:N", title=None, legend=alt.Legend(orient="top"),
-                        scale=alt.Scale(domain=list(STATUS_COLORS), range=list(STATUS_COLORS.values()))),
+        color=alt.Color("status:N", title=None, legend=alt.Legend(orient="top"), scale=scale),
+        stroke=alt.Stroke("status:N", scale=scale, legend=None),
+        strokeDash=alt.condition(DRAFT, alt.value([5, 3]), alt.value([1, 0])),
+        fillOpacity=alt.condition(DRAFT, alt.value(0.25), alt.value(1.0)),
         tooltip=["task", "owner", "dates", "status", "after"])
     owners = bars.mark_text(align="left", dx=6, color="gray").encode(
         x="end:T", text="owner:N", color=alt.value("gray"))
@@ -89,8 +98,30 @@ def _copy_issue_title(titles):
         st.session_state["plan_title"] = titles[number]
 
 
+def _examples():
+    """Example tasks from IMPACTMAP_EXAMPLES ("first|second"), one click to try the page."""
+    return [e.strip() for e in os.getenv("IMPACTMAP_EXAMPLES", "").split("|") if e.strip()]
+
+
+def _copy_example():
+    if st.session_state["plan_example"]:
+        st.session_state["plan_title"] = st.session_state["plan_example"]
+
+
+def _add_draft(task):
+    """Keep the task as a draft and empty the form for the next one."""
+    st.session_state["plan_drafts"].append(task)
+    for key in ("plan_title", "plan_files"):
+        st.session_state[key] = ""
+    for key in ("plan_issue", "plan_example", "plan_prediction"):
+        st.session_state.pop(key, None)
+
+
 def _add_task(tasks, status, repo, base, prs, me, issues):
     st.subheader("Add a task")
+    examples = _examples()
+    if examples:
+        st.pills("Try an example", examples, key="plan_example", on_change=_copy_example)
     issue = 0
     if issues:
         issue_titles = {i["number"]: i["title"] for i in issues}
@@ -131,18 +162,25 @@ def _add_task(tasks, status, repo, base, prs, me, issues):
     # With an issue, the branch starts with its number so the Analysis view links them ("30-add-export").
     branch = st.text_input("Branch", value=plan.branch_name(str(issue) if issue else task_id, title))
 
-    if not title.strip() or not owner.strip():
-        st.caption("Fill in the task and its owner to get the section for PLAN.md.")
-        return
     if end < start:
         st.error("End is before Start.")
-        return
-    section = plan.entry(Task(task_id, title.strip(), owner.strip(), start, end, branch=branch.strip(),
-                              after=after, files=files, issue=issue))
-    st.caption("Nothing is written to the repository. Give this to your coding agent, "
-               f"or add the section to {plan.PLAN_FILE} yourself:")
-    st.code(f"Add this section to the end of {plan.PLAN_FILE} on a new branch and open a pull request:\n\n"
-            + section, language="markdown")
+    task = Task(task_id, title.strip(), owner.strip(), start, end, branch=branch.strip(),
+                after=after, files=files, issue=issue)
+    if not title.strip() or not owner.strip():
+        st.caption("Fill in the task and its owner (a GitHub login) to add it.")
+    st.button("Add to plan as a draft", type="primary", on_click=_add_draft, args=(task,),
+              disabled=not title.strip() or not owner.strip() or end < start,
+              help="Only in this browser session: nothing is written to the repository or GitHub.")
+
+
+def _drafts(drafts):
+    st.subheader("Drafts")
+    st.caption(f"Only in this browser session. To publish them, add their sections to {plan.PLAN_FILE} "
+               "through a pull request, or give this to your coding agent:")
+    sections = "\n\n".join(plan.entry(t) for t in drafts)
+    st.code(f"Add these sections to the end of {plan.PLAN_FILE} on a new branch and open a pull request:\n\n"
+            + sections, language="markdown")
+    st.button("Clear drafts", on_click=st.session_state.__setitem__, args=("plan_drafts", []))
 
 
 def show(repo, base, prs, me="", issues=()):
@@ -159,7 +197,15 @@ def show(repo, base, prs, me="", issues=()):
         for w in warnings:
             st.warning(_md(w))
         status = plan.statuses(repo, base, tasks, prs)
-        if tasks:
-            st.altair_chart(timeline(tasks, status, date.today()), width="stretch")
-            _task_table(tasks, status)
+    # Drafts belong to one repository and base: switching either starts with none.
+    if st.session_state.get("plan_drafts_for") != (repo, base):
+        st.session_state["plan_drafts_for"], st.session_state["plan_drafts"] = (repo, base), []
+    drafts = st.session_state["plan_drafts"]
+    tasks = tasks + drafts
+    status = {**status, **{t.id: "draft" for t in drafts}}
+    if tasks:
+        st.altair_chart(timeline(tasks, status, date.today()), width="stretch")
+        _task_table(tasks, status)
     _add_task(tasks, status, repo, base, prs, me, issues)
+    if drafts:
+        _drafts(drafts)

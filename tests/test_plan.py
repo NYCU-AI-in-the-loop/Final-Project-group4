@@ -163,7 +163,7 @@ def test_an_open_pull_request_counts_as_in_progress(repo):
     assert plan.statuses(repo, "main", tasks, prs)["T2"] == "in progress"
 
 
-def test_ui_plan_view_shows_the_plan_and_writes_a_section_after_overlapping_tasks(monkeypatch, repo):
+def test_ui_plan_view_shows_the_plan_and_drafts_a_task_after_overlapping_tasks(monkeypatch, repo):
     import dotenv
     from streamlit.testing.v1 import AppTest
     from impactmap import github
@@ -182,10 +182,25 @@ def test_ui_plan_view_shows_the_plan_and_writes_a_section_after_overlapping_task
     next(t for t in app.text_area if t.label.startswith('Files')).input('impactmap/plan.py').run()
     assert not app.exception
     assert 'T3' in app.warning[0].value and 'T1' not in app.warning[0].value   # T1 is done
+    assert not app.code                           # nothing to publish until it is added
+    next(b for b in app.button if b.label == 'Add to plan as a draft').click().run()
+    assert not app.exception
     section = app.code[0].value
     assert '## T4 — Draw arrows' in section
     assert '**Owner:** hans' in section
     assert '**Start:** 2026-12-16' in section and '**After:** T3' in section
+    assert list(app.dataframe[0].value['status']) == ['done', 'in progress', 'not started', 'draft']
+    assert next(t for t in app.text_input if t.label == 'Task').value == ''      # form emptied
+
+    # A second draft on the same file is scheduled after the first one.
+    next(t for t in app.text_input if t.label == 'Task').input('Label arrows').run()
+    next(t for t in app.text_area if t.label.startswith('Files')).input('impactmap/plan.py').run()
+    assert 'T4' in app.warning[0].value
+    next(b for b in app.button if b.label == 'Add to plan as a draft').click().run()
+    assert '## T5 — Label arrows' in app.code[0].value and '**After:** T3, T4' in app.code[0].value
+
+    next(b for b in app.button if b.label == 'Clear drafts').click().run()
+    assert not app.code and list(app.dataframe[0].value['status']) == ['done', 'in progress', 'not started']
 
 
 def test_ui_predict_files_fills_the_box_and_the_overlap_follows(monkeypatch, repo):
@@ -224,6 +239,7 @@ def test_ui_predict_files_fills_the_box_and_the_overlap_follows(monkeypatch, rep
     assert any('1 file predicted by ai, claude claude-haiku-5-5' in c.value for c in app.caption)
     warnings = [w.value for w in app.warning]
     assert any('made/up' in w for w in warnings) and any('T3' in w for w in warnings)
+    next(b for b in app.button if b.label == 'Add to plan as a draft').click().run()
     assert '**After:** T3' in app.code[0].value
 
 
@@ -240,6 +256,27 @@ def test_ui_picking_an_issue_fills_the_task_and_links_the_branch_and_section(rep
     assert not app.exception
     assert next(t for t in app.text_input if t.label == 'Task').value == 'Add export to CSV'
     assert next(t for t in app.text_input if t.label == 'Branch').value == '30-add-export-to-csv'
+    next(b for b in app.button if b.label == 'Add to plan as a draft').click().run()
     section = app.code[0].value
     assert '**Owner:** hans' in section and '**Issue:** #30' in section
     assert '**Branch:** 30-add-export-to-csv' in section
+
+
+def test_example_buttons_fill_the_task(monkeypatch, repo):
+    from streamlit.testing.v1 import AppTest
+    monkeypatch.setenv('IMPACTMAP_EXAMPLES', 'Add export | Fix login')
+    app = AppTest.from_function(_plan_view, args=(str(repo), []), default_timeout=30).run()
+    next(g for g in app.button_group if g.label == 'Try an example').set_value('Fix login').run()
+    assert next(t for t in app.text_input if t.label == 'Task').value == 'Fix login'
+
+
+def test_demo_repository_has_every_status(tmp_path):
+    from demo.make_demo_repo import build
+    path = build(tmp_path / "bookshop", today=date(2026, 12, 14))
+    tasks, warnings = plan.read(path, "main")
+    assert warnings == []
+    assert plan.statuses(path, "main", tasks) == {"T1": "done", "T2": "in progress", "T3": "in progress",
+                                                  "T4": "in progress", "T5": "waiting", "T6": "not started"}
+    # The first example ("pay with a saved card") collides with tasks that change payments.py.
+    status = plan.statuses(path, "main", tasks)
+    assert [t.id for t, _ in plan.overlaps(tasks, status, ["shop/payments.py"])] == ["T2", "T5"]

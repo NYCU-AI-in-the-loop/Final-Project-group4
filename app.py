@@ -173,7 +173,8 @@ also_me = st.session_state.get("also_me", [])
 
 # Settings stay under the title (not in the sidebar: toggling it lagged after an analysis),
 # in an expander that starts open so first-time users see the repository, and can fold it away.
-with st.expander("Repository and settings", expanded=True):
+# It starts folded when IMPACTMAP_REPO picks the repository (a demo): the caption below still names it.
+with st.expander("Repository and settings", expanded=not os.getenv("IMPACTMAP_REPO")):
     repo_input = st.text_input("GitHub URL or local repository path", value=DEFAULT_REPO)
     try:
         repo, prs, repo_warnings = load_repo(repo_input)
