@@ -24,9 +24,16 @@ def is_me(name, email, login, emails=()):
 MIN_HINT = 4   # characters a name or email must share with the login to be suggested
 
 
+def _letters(text):
+    return re.sub(r"[^a-z0-9]", "", text.lower())
+
+
 def _looks_like(text, login):
-    text = re.sub(r"[^a-z0-9]", "", text.lower())
-    return bool(text) and (login in text or (len(text) >= MIN_HINT and text in login))
+    """One contains the other, ignoring case and punctuation; the shorter needs MIN_HINT characters."""
+    text, login = _letters(text), _letters(login)
+    if not text or not login:
+        return False
+    return text == login or (len(login) >= MIN_HINT and login in text) or (len(text) >= MIN_HINT and text in login)
 
 
 def suggestions(authors, login):

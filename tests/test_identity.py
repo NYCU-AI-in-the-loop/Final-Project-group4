@@ -41,6 +41,17 @@ def test_suggestions_match_a_short_git_name_inside_the_login():
     assert suggestions([("Kiki", "k123@school.edu")], "")[0] == ("Kiki", "k123@school.edu", False)
 
 
+def test_suggestions_normalise_the_login_like_names_and_emails():
+    assert suggestions([("H L", "hansliao@gmail.com")], "hans-liao")[0][2]
+    assert suggestions([("H L", "hans.liao@gmail.com")], "Hans_Liao")[0][2]
+
+
+def test_suggestions_do_not_search_for_a_short_login_inside_other_names():
+    assert suggestions([("Alice Smith", "alice@x"), ("Sal", "sal@x")], "al") == [
+        ("Alice Smith", "alice@x", False), ("Sal", "sal@x", False)]
+    assert suggestions([("A L", "al@school.edu")], "al")[0][2]    # equal still counts
+
+
 def test_describe_says_what_is_hidden_right_now():
     assert describe("tiangolo", []) == (
         "Hiding work by tiangolo: commits named tiangolo or from that login's GitHub noreply email. "

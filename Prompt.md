@@ -290,3 +290,7 @@ Checked: 49 tests pass; headless AppTest in mock mode: submitting the form rende
 **Who:** hansliao2015 · **Tool / model:** Claude Code, Claude Opus 5.5 · branch `fix/22-exclude-own-commits` · **Related:** PR #35 review by kiki (2026-12-02)
 
 1. "PR35 我有 comment 可能需要改一些東西 跟解 conflict" → AI merged main (Prompt.md: kept both 2026-12-01 entries), wrote a UI test reproducing kiki's point 1 (pick an email → Clear → analyse again: the pick was gone), then moved the picks to `also_me`, which no widget owns, as kiki suggested.
+2. Point 2 → tests first, then `_looks_like()` normalises the login like names and emails, and a login under 4 characters only matches when equal.
+
+**Kept / changed:** kiki's suggested fix as written; point 3 was already in the PR body.
+**Checked:** 106 tests pass (104 + 2 new; the Also me UI test was extended and seen failing first).
