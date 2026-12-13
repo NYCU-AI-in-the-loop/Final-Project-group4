@@ -293,3 +293,13 @@ def test_ui_also_me_hides_my_emails_without_a_new_analysis(monkeypatch, people):
     assert 'Alice Smith' not in table() and 'alice-local' not in table()
     assert '`alice@gmail.com`' in in_effect()            # as code: no mailto link
     assert len(calls) == 1                               # no new analysis
+
+    # The picker is drawn only while an intention is shown; its picks must outlive Clear.
+    next(b for b in app.button if b.label == 'Clear').click().run()
+    assert not app.multiselect
+    assert '`alice@gmail.com`' in in_effect()
+    app.text_area[0].input('Add password reset to login')
+    next(b for b in app.button if b.label == 'Analyze').click().run()
+    assert not app.exception
+    assert app.multiselect[0].value == ['alice@gmail.com']
+    assert 'Alice Smith' not in table() and 'alice-local' not in table()

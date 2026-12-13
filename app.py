@@ -425,7 +425,13 @@ def also_me_picker():
     picked = [e for e in st.session_state.get("also_me", []) if e not in label]   # typed in, not in git
     # What is in effect now: a login typed but not applied with Enter still shows the old one here.
     st.caption(identity.describe(me, also_me, hint=False, fmt=md_code))
-    st.multiselect("Also me: hide these commit emails from the warnings", list(label) + picked, key="also_me",
+    # Streamlit drops a widget's state on a run where it is not drawn (after Clear), so the picks live
+    # in "also_me", which no widget owns, and the widget starts from them each time it is drawn again.
+    if "also_me_widget" not in st.session_state:
+        st.session_state["also_me_widget"] = list(also_me)
+    st.multiselect("Also me: hide these commit emails from the warnings", list(label) + picked,
+                   key="also_me_widget",
+                   on_change=lambda: st.session_state.update(also_me=st.session_state["also_me_widget"]),
                    format_func=lambda e: label.get(e, e), accept_new_options=True,
                    select_all=False,    # "select all" would hide every teammate
                    placeholder="Pick or type an email",

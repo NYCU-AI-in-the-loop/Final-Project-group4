@@ -282,3 +282,11 @@ Checked: 49 tests pass; headless AppTest in mock mode: submitting the form rende
 
 **Kept / changed:** kept Part 1 and the path as we wrote them; rewrote the team check.
 **Checked:** PR numbers and authors against GitHub.
+
+---
+
+## 2026-12-13 — PR #35 review round: Also me survives Clear, login normalised `bug fix`
+
+**Who:** hansliao2015 · **Tool / model:** Claude Code, Claude Opus 5.5 · branch `fix/22-exclude-own-commits` · **Related:** PR #35 review by kiki (2026-12-02)
+
+1. "PR35 我有 comment 可能需要改一些東西 跟解 conflict" → AI merged main (Prompt.md: kept both 2026-12-01 entries), wrote a UI test reproducing kiki's point 1 (pick an email → Clear → analyse again: the pick was gone), then moved the picks to `also_me`, which no widget owns, as kiki suggested.
