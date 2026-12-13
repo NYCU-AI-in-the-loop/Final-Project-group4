@@ -27,6 +27,10 @@
 ## 2026-11-23 — Code steward: kiki for PR #7
 **What:** kiki was code steward for PR #7 (hansliao2015, first Impact Map prototype), kiki's first review in this repo: approved it on 2026-11-23 and merged it a minute later. The approval had no written comment; one was added on 2026-12-01.
 
+## 2026-11-23 — Walking skeleton: fake the AI, paths only
+**What:** In the walking skeleton (`docs/walking_skeleton.md`, merged PR #7) the AI step was faked with `IMPACTMAP_MOCK=1` in the real model's JSON format, and we cut file contents: the AI saw only file paths and the README.
+**Why:** The pieces could be connected and run end to end without an API key or a secret filter; file contents came later: the secret filter first (#9), then docs (#11) and code (#27).
+
 ## 2026-11-24 — Settings under the title, no sidebar
 **What:** The repo, name, base-branch and day-window inputs move from the sidebar to the main page, between the title caption and the description box (repo on its own row, the other three side by side).
 **Why:** After an analysis, opening or closing the sidebar lagged for a long time, probably because the browser has to lay out the large results (table and graph) again at the new width. Without a sidebar there is nothing to toggle, and the settings sit next to the description, so first-time reviewers don't miss them.
@@ -97,3 +101,7 @@
 ## 2026-12-01 — Merge day (filled in afterwards; steward: bbbguji)
 **Plan:** not written before the session; reconstructed on 2026-12-02 from the PR record (`docs/merge_day.md`). Open that evening: #28 team board (kiki), #31 steward log (kiki), #33 no-result state (vv-chang), #32 multi-repo evaluation (bbbguji), #34 steward log (hansliao2015). Order: the large feature first (#28), then the small docs PR on the same file (#31), the fix touching `app.py` (#33), the evaluation (#32), the last docs PR (#34).
 **Outcome (2026-12-01, 18:56–21:55 Taipei):** merged #28, #31, #33, #32, #34; closed none. Conflicts when updating with `main`: #28 in `DECISIONS.md`, `Prompt.md`, `README.md`, `app.py` (kept both sides; "worth checking" rows from the code check not counted as collisions); #32 in `Prompt.md` (kept both entries). Tests: 89 passed on #28 and #32, 91 on #33. Fresh-clone test: not done that evening. Left for after CP2: #35 (#22, opened after the session), issues #18, #29, #30.
+## 2026-12-01 — Own work: exact matches only, other emails picked by the user (issue #22)
+**What:** A commit or branch is the user's when its author name equals their GitHub login, its email is the login's noreply address, or its email is one they picked under **Also me** (suggestions marked "maybe you", never pre-selected). Recent edits are grouped by email, so two people with the same name stay apart. `analyze()` keeps everyone's commits and branches; `for_user()` applies the login and picked emails on every run, so changing them needs no new AI call. A line under the settings and above the list says what is hidden right now.
+**Why:** Commits carry a name and an email, never a login, and names are not unique; comparing the login with the name missed most people's own commits (Group 16, #14). Any automatic match is a guess the user cannot see, and a wrong one silently hides a teammate. Rejected: mapping emails to logins with the GitHub API (rate limits, no local paths; possible later as an option), the local `git config` identity (the user may enter another login), several logins as tags in the login field (the login is also who claims issues; field left to #30). Led by hansliao2015.
+

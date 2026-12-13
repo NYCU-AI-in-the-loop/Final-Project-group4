@@ -43,13 +43,18 @@ def current_user(repo):
 
 
 def recent_authors(repo, days=90, commit="HEAD"):
-    """{path: Counter(author -> number of commits touching it in the last `days`)}"""
-    out = git(repo, "log", commit, f"--since={days}.days", "--name-only", "--format=@@%an")
-    authors = defaultdict(Counter)
+    """{path: Counter((name, email) -> number of commits touching it in the last `days`)}
+
+    People are told apart by email (lowercased), since two people can share a name; an email
+    keeps the newest name it was used with.
+    """
+    out = git(repo, "log", commit, f"--since={days}.days", "--name-only", "--format=@@%an%x00%ae")
+    authors, names = defaultdict(Counter), {}
     current = None
     for line in out.splitlines():
         if line.startswith("@@"):
-            current = line[2:]
+            name, email = line[2:].split("\0", 1)
+            current = (names.setdefault(email.lower(), name), email.lower())
         elif line.strip() and current:
             authors[line.strip()][current] += 1
     return authors
@@ -96,8 +101,9 @@ def owners_for(rules, path):
 @dataclass
 class Branch:
     name: str
-    author: str
+    author: str          # name of the tip commit's author (analyze() swaps in the GitHub login for pr/<number>)
     files: list
+    email: str = ""      # email of the tip commit's author, lowercased
 
 
 def in_flight_branches(repo, base):
@@ -119,8 +125,8 @@ def in_flight_branches(repo, base):
             continue
         files = git(repo, "diff", "--name-only", f"{base}...{short}").splitlines()
         if files:
-            author = git(repo, "log", "-1", "--format=%an", short).strip()
-            branches.append(Branch(short, author, files))
+            author, email = git(repo, "log", "-1", "--format=%an%x00%ae", short).strip().split("\0", 1)
+            branches.append(Branch(short, author, files, email.lower()))
     return branches
 
 

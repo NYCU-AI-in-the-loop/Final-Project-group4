@@ -17,7 +17,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--repo", default="https://github.com/fastapi/full-stack-fastapi-template",
                     help="GitHub URL or local path")
-    ap.add_argument("--me", default="")
+    ap.add_argument("--me", default="", help="your GitHub login: your commits and branches are left out")
+    ap.add_argument("--exclude-email", action="append", default=[], metavar="EMAIL",
+                    help="another commit email of yours to leave out (repeatable)")
     ap.add_argument("--base")
     ap.add_argument("--provider", choices=["openai", "claude"])
     ap.add_argument("--model", help="Override the selected provider model")
@@ -26,7 +28,8 @@ def main():
     repo, prs, warnings = args.repo, [], []
     if github.parse_url(args.repo):
         repo, prs, warnings = github.prepare(args.repo)
-    report = analyze(repo, args.description, me=args.me, base=args.base, prs=prs, provider=args.provider, model=args.model)
+    report = analyze(repo, args.description, me=args.me, base=args.base, prs=prs, provider=args.provider, model=args.model,
+                     exclude_emails=args.exclude_email)
     report.warnings[:0] = warnings
     for w in report.warnings:
         print("WARNING:", w)
