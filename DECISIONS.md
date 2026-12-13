@@ -27,6 +27,10 @@
 ## 2026-11-23 — Code steward: kiki for PR #7
 **What:** kiki was code steward for PR #7 (hansliao2015, first Impact Map prototype), kiki's first review in this repo: approved it on 2026-11-23 and merged it a minute later. The approval had no written comment; one was added on 2026-12-01.
 
+## 2026-11-23 — Walking skeleton: fake the AI, paths only
+**What:** In the walking skeleton (`docs/walking_skeleton.md`, merged PR #7) the AI step was faked with `IMPACTMAP_MOCK=1` in the real model's JSON format, and we cut file contents: the AI saw only file paths and the README.
+**Why:** The pieces could be connected and run end to end without an API key or a secret filter; file contents came later: the secret filter first (#9), then docs (#11) and code (#27).
+
 ## 2026-11-24 — Settings under the title, no sidebar
 **What:** The repo, name, base-branch and day-window inputs move from the sidebar to the main page, between the title caption and the description box (repo on its own row, the other three side by side).
 **Why:** After an analysis, opening or closing the sidebar lagged for a long time, probably because the browser has to lay out the large results (table and graph) again at the new width. Without a sidebar there is nothing to toggle, and the settings sit next to the description, so first-time reviewers don't miss them.
@@ -50,6 +54,13 @@
 **What:** The UI needs only one of `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`. Missing, empty, and whitespace-only values are unavailable. Such providers remain visible as `(Missing API key)` but cannot be selected. Initial selection uses a configured provider when the preferred provider has no key. When neither key is present, show setup guidance before repository loading and disable Analyze. Keep a server-side missing-key guard at submission. Mock mode hides these notices, disables model selection, and allows Analyze without keys.
 **Why:** Make configuration problems visible before submission while allowing users with either provider to work. This explicitly makes missing credentials a UI prerequisite; the earlier “never block” principle still applies to collaboration-risk warnings. CLI keyword fallback and API-failure fallback are unchanged.
 **Implementation:** A small Streamlit v2 component (`impactmap/model_picker.py` and `.js`) renders a native select with individually disabled options. The dependency now requires Streamlit 1.67 or newer. Selection alone makes no model API request; availability checks only inspect nonblank values, not credential validity or credits.
+
+## 2026-11-24 — Code steward: hansliao2015 for PR #13
+**What:** hansliao2015 was code steward for PR #13 (vv-chang, Claude support alongside OpenAI): requested changes (a bad `AI_PROVIDER` crashed the page; a missing key blocked analysis instead of falling back to keywords; no DECISIONS.md entry or AI-involvement note), then approved the revision (63 tests passed), agreeing to leave the missing-key blocking to a follow-up PR, and merged it.
+**Handoff:** the suggested DECISIONS.md line for the default model change (`gpt-4o-mini` → `gpt-6-luna`) is not added yet.
+
+## 2026-11-24 — Code steward: hansliao2015 for PR #15
+**What:** hansliao2015 was code steward for PR #15 (vv-chang, API key availability in the model dropdown): checked locally that with one key the other model shows "(Missing API key)" and cannot be selected, and with no key a "Missing API key" notice appears; 70 tests passed; approved and merged it.
 
 ## 2026-11-26 — Git output is always read as UTF-8 (issue #21)
 **What:** `git()` decodes UTF-8 (`errors="replace"`) and runs git with `core.quotePath=false` and `i18n.logOutputEncoding=UTF-8`; the CLI prints `?` for characters its output encoding lacks.

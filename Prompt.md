@@ -272,3 +272,13 @@ Checked: 49 tests pass; headless AppTest in mock mode: submitting the form rende
 **Kept / changed:** I rejected tags in the login field (kept the login single, used tags for emails) and reading the local git config.
 **Checked:** 104 tests pass (91 old + 13 new; most new tests were seen failing before the code); template repo in mock mode and with the Claude API: login `tiangolo` shows Sebastián Ramírez until `tiangolo@gmail.com` is picked, `alejsdev` is hidden by her noreply email, and neither change calls the AI again. Browser check: the AI drove the page in Chrome (Playwright, mock mode, login `tiangolo`); it found "Select all" in the picker, emails shown as mailto links and a repeated hint, all fixed in the last code commit. Not covered: the board (the template repo has no branches without a PR) and narrow screens.
 
+---
+
+## 2026-12-01 — Walking skeleton worksheet `summary`
+
+**Who:** kiki · **Tool / model:** Claude Code, Claude Opus 5.5 · branch `docs/walking-skeleton` · **Related:** merged PR #7
+
+1. (summarised) Fill in the walking skeleton worksheet afterwards from our session notes and the PRs → AI drafted `docs/walking_skeleton.md`.
+
+**Kept / changed:** kept Part 1 and the path as we wrote them; rewrote the team check.
+**Checked:** PR numbers and authors against GitHub.
