@@ -18,6 +18,7 @@ import re
 import subprocess
 from dataclasses import dataclass, field
 from datetime import date
+from pathlib import Path
 
 from impactmap.repo_scan import git
 
@@ -171,8 +172,74 @@ def overlaps(tasks, status, files):
     return found
 
 
-def suggestion(found):
-    """(start, after ids) that puts a new task behind every overlapping task; None if nothing overlaps."""
-    if not found:
-        return None
-    return max(t.end for t, _ in found), [t.id for t, _ in found]
+@dataclass
+class Step:
+    """Some of a task's files, and the unfinished tasks they wait for (none: they can start now)."""
+    files: list
+    blockers: list
+    ready: date                                     # the latest End among the blockers, or today
+    before: list = field(default_factory=list)      # tasks that start on these files later: go first
+
+
+def steps(files, tasks, status, today, skip="", started=False):
+    """Split a task's files into steps by what each one waits for; recomputed from git on every view.
+
+    A file waits for the unfinished tasks that list it, except tasks that have not started and either
+    start later or come after this one (`started`: this task is already in progress): those go in
+    `before`, finish the file before they begin. Files waiting for the same tasks form one step.
+    Free steps come first, then by the day their blockers are due.
+    """
+    found = {}
+    for f in files:
+        blockers, before = [], []
+        for t in tasks:
+            if t.id == skip or f not in t.files or status.get(t.id) == "done":
+                continue
+            later = status.get(t.id) in ("not started", "waiting", "draft") and (started or t.start > today)
+            (before if later else blockers).append(t)
+        key = tuple(t.id for t in blockers)
+        if key not in found:
+            found[key] = Step([], blockers, max([today] + [t.end for t in blockers]))
+        found[key].files.append(f)
+        found[key].before += [t for t in before if t not in found[key].before]
+    return sorted(found.values(), key=lambda s: (bool(s.blockers), s.ready))
+
+
+def schedule(task_steps, today):
+    """(start, end, after ids) for a new task: start today when a step is free, else when the first is.
+
+    After lists only what blocks every step, so a task with work to do now is never "waiting".
+    """
+    if not task_steps:
+        return today, today, []
+    first = task_steps[0]
+    start = first.ready if first.blockers else today
+    after = [t.id for t in first.blockers]
+    return start, max(start, task_steps[-1].ready), after
+
+
+def notes(tasks, status, today):
+    """{task id: note} for tasks running late or started before a task they are After."""
+    found = {}
+    for t in tasks:
+        if status.get(t.id) == "draft":
+            continue
+        if status.get(t.id) != "done" and t.end < today:
+            found[t.id] = f"overdue: due {t.end:%m/%d}"
+        elif status.get(t.id) == "in progress":
+            early = [a for a in t.after if status.get(a) != "done"]
+            if early:
+                found[t.id] = f"started before {', '.join(early)} is done"
+    return found
+
+
+def append(repo, base, tasks, author):
+    """Commit `tasks` at the end of PLAN.md on `base`, which must be checked out (the demo repository)."""
+    if git(repo, "symbolic-ref", "--short", "HEAD").strip() != base:
+        raise RuntimeError(f"{base} is not checked out in {repo}")
+    old = git(repo, "show", f"{base}:{PLAN_FILE}") if read(repo, base) is not None else "# Plan\n"
+    text = old.rstrip("\n") + "\n\n" + "\n\n".join(entry(t) for t in tasks) + "\n"
+    (Path(repo) / PLAN_FILE).write_text(text, encoding="utf-8")
+    who = ["-c", f"user.name={author}", "-c", f"user.email={author}@users.noreply.github.com"]
+    git(repo, "add", PLAN_FILE)
+    git(repo, *who, "commit", "-q", "-m", f"Plan {', '.join(t.id for t in tasks)}", "--", PLAN_FILE)

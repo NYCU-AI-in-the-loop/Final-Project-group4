@@ -183,7 +183,9 @@ with st.expander("Repository and settings", expanded=not os.getenv("IMPACTMAP_RE
         repo_error = e
     if not repo_error:
         col_me, col_base, col_days = st.columns(3)
-        me = col_me.text_input("Your GitHub login (excluded from warnings)", value=my_login())
+        # In the URL too (?me=bob): two windows can be two people, e.g. in a demo.
+        me = col_me.text_input("Your GitHub login (excluded from warnings)", value=my_login(), key="me",
+                               bind="query-params")
         base = col_base.text_input("Base branch", value=os.getenv("IMPACTMAP_BASE") or repo_scan.default_base(repo))
         days = col_days.number_input("Recent-author window (days)", 7, 365, 90)
         # What is in effect now, next to the login: one typed but not applied with Enter shows the old one.
