@@ -237,12 +237,12 @@ def test_ui_plan_view_shows_steps_and_drafts_tasks_that_follow_each_other(monkey
     assert '**Start:** 2026-12-14' in section and '**After:**' not in section
     assert list(app.dataframe[0].value['status']) == ['done', 'in progress', 'not started', 'draft']
     assert next(t for t in app.text_input if t.label == 'Task').value == ''      # form emptied
-    assert 'T4 Draw arrows' in app.markdown[[m.value.startswith('**T4') for m in app.markdown].index(True)].value
+    assert any(i.value.startswith('**T4 Draw arrows** (draft)') for i in app.info)   # my next step, on top
 
     # A second draft on the same file waits for the first one.
     next(t for t in app.text_input if t.label == 'Task').input('Label arrows').run()
     next(t for t in app.text_area if t.label.startswith('Files')).input('impactmap/plan.py').run()
-    assert "**Next:** wait for hans's T4" in app.info[0].value
+    assert any("**Next:** wait for hans's T4" in i.value for i in app.info)
     next(b for b in app.button if b.label == 'Add to plan as a draft').click().run()
     assert '## T5 — Label arrows' in app.code[0].value and '**After:** T4' in app.code[0].value
 
@@ -343,6 +343,14 @@ def test_demo_repository_has_every_status(tmp_path):
     assert [t.id for t, _ in plan.overlaps(tasks, status, ["shop/payments.py"])] == ["T2", "T5"]
 
 
+def test_history_reads_commit_and_merge_days_from_git(repo):
+    tasks, _ = plan.parse(PLAN)
+    tracks = plan.history(repo, "main", tasks)
+    assert tracks["T1"].merged == date.today() and len(tracks["T1"].commits) == 1     # merged, branch deleted
+    assert tracks["T2"].commits == [] and tracks["T2"].merged is None                # branch without commits
+    assert "T3" not in tracks                                                        # no branch at all
+
+
 def test_demo_teammates_start_and_merge_and_saved_drafts_reach_plan_md(tmp_path):
     from demo.act import act
     from demo.make_demo_repo import build
@@ -373,7 +381,7 @@ def test_ui_demo_repository_saves_drafts_and_announces_merged_tasks(tmp_path, no
     from demo.make_demo_repo import build
     path = str(build(tmp_path / "bookshop", today=TODAY))
     app = AppTest.from_function(_plan_view, args=(path, [], "bob"), default_timeout=30).run()
-    assert any(m.value.startswith('#### Your next steps, bob') for m in app.markdown)
+    assert app.info[0].value.startswith('**T3 Filter search results by price** (in progress)')
     next(t for t in app.text_input if t.label == 'Task').input('Pay with a saved card').run()
     next(t for t in app.text_area if t.label.startswith('Files')).input('shop/orders.py').run()
     next(b for b in app.button if b.label == 'Add to plan as a draft').click().run()
@@ -385,4 +393,4 @@ def test_ui_demo_repository_saves_drafts_and_announces_merged_tasks(tmp_path, no
 
     act(path, "merge", "T2")
     app.run()
-    assert any('T2 Coupon codes at checkout is done' in t.value for t in app.toast)
+    assert any('alice merged T2 Coupon codes at checkout' in t.value for t in app.toast)

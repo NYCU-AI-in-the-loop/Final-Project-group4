@@ -1,17 +1,19 @@
-"""The Plan view: a timeline drawn from PLAN.md, each person's next steps, and a form for new tasks.
+"""The Plan view: the team's branches as a git graph that runs into the future, and a form for new tasks.
 
 The page asks for as little as possible: one sentence for a new task. The AI guesses its files,
 and git and PLAN.md decide the rest: which files can be worked on now, which wait for whom and
-until when. The steps are recomputed on every view, so they move when a teammate merges.
+until when. What happened (commits, merges) is drawn from git at its real dates; what is planned
+is dashed, from PLAN.md. The page reruns when git changes, so a merge shows up by itself.
 
 Nothing here writes to a repository, except "Save to PLAN.md" in the demo repository made by
 demo/make_demo_repo.py. Elsewhere new tasks are drafts in this browser session (dashed on the
-timeline), published by adding their sections to PLAN.md through a pull request.
+graph), published by adding their sections to PLAN.md through a pull request.
 """
 import os
 import re
+import time
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import altair as alt
@@ -24,11 +26,16 @@ from impactmap.plan import Task
 from impactmap.predictor import KEY_NAMES, OffTopic, resolve_model
 from impactmap.repo_scan import git
 
-STATUS_COLORS = {"done": "#2e7d32", "in progress": "#1565c0", "waiting": "#ef6c00", "not started": "#9e9e9e",
-                 "draft": "#8e24aa"}
-DRAFT = "datum.status == 'draft'"
-OVERDUE = "indexof(datum.note, 'overdue') == 0"
-DEMO_MARKER = "impactmap-demo"      # in .git of a repository made by demo/make_demo_repo.py
+# Chart colors (dataviz reference palette, dark surface). Emphasis rather than identity: your tasks
+# in blue, tasks that change the same files in the "serious" status color (always with an icon and
+# words), everyone else gray. Text keeps the text inks.
+SURFACE, INK, INK2, GRID, AXIS = "#191919", "#efefef", "#9c9c9c", "#262626", "#474747"
+ROLES = {"you": "#338ced", "shares": "#f18a59", "other": "#6b6b6b", "main": "#9c9c9c"}
+ROW_HEIGHT = 46
+SLANT, BEND = pd.Timedelta(hours=10), 0.4   # a branch turns on a slant this wide, this far above its row
+DAYS_BEFORE, DAYS_AFTER = 7, 10      # the window shown around today
+HALO_SECONDS = 12                     # how long a fresh merge or branch stays highlighted
+DEMO_MARKER = "impactmap-demo"        # in .git of a repository made by demo/make_demo_repo.py
 REFRESH_SECONDS = 3
 EXAMPLE = Task("T1", "Planning page", "octocat", date(2026, 12, 13), date(2026, 12, 15),
                branch="t1-planning-page", files=["src/app.py"])
@@ -48,40 +55,158 @@ def _code(path):
     return f"`{str(path).replace('`', '')}`"
 
 
-def timeline(tasks, status, today, notes=None):
-    """One bar per task from Start to the end of its End day, grouped by owner, coloured by status."""
-    notes = notes or {}
-    rows = [{"task": f"{t.id} {t.title}", "owner": t.owner, "start": t.start.isoformat(),
-             "end": (pd.Timestamp(t.end) + pd.Timedelta(days=1)).date().isoformat(),
-             "dates": f"{t.start:%m/%d} – {t.end:%m/%d}", "status": status[t.id],
-             "after": ", ".join(t.after), "note": notes.get(t.id, ""),
-             "label": t.owner + (f" · {notes[t.id]}" if t.id in notes else "")} for t in tasks]
-    # Plan tasks by owner and start; drafts at the bottom in the order they were added.
-    planned = sorted((r for r in rows if r["status"] != "draft"), key=lambda r: (r["owner"], r["start"]))
-    order = [r["task"] for r in planned] + [r["task"] for r in rows if r["status"] == "draft"]
-    scale = alt.Scale(domain=list(STATUS_COLORS), range=list(STATUS_COLORS.values()))
-    # Drafts are dashed outlines with a pale fill; overdue tasks get a red outline.
-    bars = alt.Chart(pd.DataFrame(rows)).mark_bar(cornerRadius=3, height=18, strokeWidth=2).encode(
-        x=alt.X("start:T", title=None, axis=alt.Axis(format="%m/%d", tickCount="day")),
-        x2="end:T",
-        y=alt.Y("task:N", sort=order, title=None, axis=alt.Axis(labelLimit=260)),
-        color=alt.Color("status:N", title=None, legend=alt.Legend(orient="top"), scale=scale),
-        stroke=alt.condition(OVERDUE, alt.value("#d32f2f"), alt.Stroke("status:N", scale=scale, legend=None)),
-        strokeDash=alt.condition(DRAFT, alt.value([5, 3]), alt.value([1, 0])),
-        fillOpacity=alt.condition(DRAFT, alt.value(0.25), alt.value(1.0)),
-        tooltip=["task", "owner", "dates", "status", "after", "note"])
-    labels = bars.mark_text(align="left", dx=6).encode(
-        x="end:T", text="label:N",
-        color=alt.condition(OVERDUE, alt.value("#d32f2f"), alt.value("gray")))
-    now = alt.Chart(pd.DataFrame([{"today": today.isoformat()}])).mark_rule(
-        strokeDash=[4, 4], color="red").encode(x="today:T")
-    return (bars + labels + now).properties(height=36 * len(rows) + 40)
+def _name(path):
+    return str(path).rsplit("/", 1)[-1]
+
+
+# --- The graph ---
+
+def graph(rows, status, tracks, today, roles, shared=(), waits=(), recent=None, notes=None):
+    """main and one row per task: solid for what git shows happened, dashed for what PLAN.md plans.
+
+    `rows`: tasks in drawing order. `roles`: {task id: "you" | "shares" | "other"}.
+    `shared`: [(task, files)] that change the same files as yours, flagged at their row end.
+    `tracks`: {task id: plan.Track}. `waits`: [(blocking task, waiting task, files)], drawn as a
+    dotted line from the blocker's planned merge down to the waiting row. `recent`: {task id: "merged" |
+    "started"}, drawn with a halo. `notes`: {task id: text} for the tooltip and the row label.
+    """
+    recent, notes = recent or {}, notes or {}
+    ys = {t.id: -n for n, t in enumerate(rows, 1)}
+    lines, dots, labels, halos = [], [], [], []
+    start = today - timedelta(days=DAYS_BEFORE)
+    end = today + timedelta(days=DAYS_AFTER)
+
+    def at(day):
+        return pd.Timestamp(day).isoformat()
+
+    lines.append(dict(x=at(min([start] + [t.start for t in rows]) - timedelta(days=30)),
+                      x2=at(max([end] + [t.end for t in rows]) + timedelta(days=30)),
+                      y=0, y2=0, role="main", dash=False, tip="main"))
+    labels.append(dict(x=at(start), y=0, text="main", who="", strong=False))
+    for t in rows:
+        y, s, role, track = ys[t.id], status[t.id], roles[t.id], tracks.get(t.id)
+        planned_merge = t.end + timedelta(days=1)          # End is the last working day
+        first = min(track.commits) if track and track.commits else t.start
+        tip = (f"{t.id} {t.title} · {t.owner} · plan {t.start:%m/%d}–{t.end:%m/%d} · {s}"
+               + (f" · {notes[t.id]}" if t.id in notes else "")
+               + (" · " + ", ".join(_name(f) for f in t.files) if t.files else ""))
+
+        def line(a, b, ya, yb, dash):
+            lines.append(dict(x=at(a), x2=at(b), y=ya, y2=yb, role=role, dash=dash, tip=tip))
+
+        def fork(day, dash):          # straight down from main, turning on a slant just above the row
+            line(day - SLANT, day - SLANT, 0, y + BEND, dash)
+            line(day - SLANT, day, y + BEND, y, dash)
+
+        def join(day, dash):          # up on a slant from the row, then straight up into main
+            line(day - SLANT, day, y, y + BEND, dash)
+            line(day, day, y + BEND, 0, dash)
+
+        first = pd.Timestamp(first)
+        if s == "done" and track and track.merged:
+            merged = pd.Timestamp(track.merged)
+            fork(first, False)
+            line(first, max(first, merged - SLANT), y, y, False)
+            join(merged, False)
+            dots.append(dict(x=at(merged), y=0, role=role, kind="merge", tip=tip))
+        elif s == "in progress":
+            fork(first, False)
+            line(first, today, y, y, False)
+            if planned_merge > today:
+                line(today, planned_merge, y, y, True)
+            dots.append(dict(x=at(planned_merge), y=y, role=role, kind="planned", tip=tip))
+        else:                                              # not started, waiting, draft, being typed
+            fork(pd.Timestamp(t.start), True)
+            line(t.start, planned_merge, y, y, True)
+            dots.append(dict(x=at(planned_merge), y=y, role=role, kind="planned", tip=tip))
+        for day in (track.commits if track else []):
+            dots.append(dict(x=at(day), y=y, role=role, kind="commit", tip=tip))
+        if t.id in recent:
+            halo_x = track.merged if recent[t.id] == "merged" and track and track.merged else first
+            halos.append(dict(x=at(halo_x), y=0 if recent[t.id] == "merged" else y, role=role))
+        who = {"you": "you"}.get(role, t.owner) + {"draft": " · draft"}.get(s, "")
+        if t.id in notes:
+            who += f" · {notes[t.id]}"
+        labels.append(dict(x=at(max(first, pd.Timestamp(start))), y=y, text=f"{t.id}  {t.title}", who=who,
+                           strong=role != "other"))
+    after = {}
+    for blocker, waiting, files in waits:
+        x = at(blocker.end + timedelta(days=1))
+        lines.append(dict(x=x, x2=x, y=ys[blocker.id], y2=ys[waiting.id], role="wait", dash=True,
+                          tip=f"{waiting.id} waits for {blocker.id} on " + ", ".join(_name(f) for f in files)))
+        after.setdefault(waiting.id, (waiting, []))[1].append(
+            f"after {blocker.id}: " + ", ".join(_name(f) for f in files))
+    marks = [dict(x=at(t.end + timedelta(days=1)), y=ys[t.id], text=" · ".join(parts)) for t, parts in after.values()]
+    shares = [dict(x=at(t.end + timedelta(days=1)), y=ys[t.id], text=f"changes {', '.join(_name(f) for f in files)} too")
+              for t, files in shared]
+
+    scale = alt.Scale(domain=[*ROLES, "wait"], range=[*ROLES.values(), INK2])
+    color = alt.Color("role:N", scale=scale, legend=None)
+    tip = alt.Tooltip("tip:N", title=None)
+    x = alt.X("x:T", title=None, scale=alt.Scale(domain=[at(start), at(end)]),
+              axis=alt.Axis(format="%m/%d", tickCount="day", labelColor=INK2, domainColor=AXIS,
+                            tickColor=AXIS, grid=True, gridColor=GRID, gridWidth=1, labelFontSize=11))
+    y = alt.Y("y:Q", axis=None, scale=alt.Scale(domain=[-len(rows) - 0.7, 0.8]))
+    layers = [
+        alt.Chart(pd.DataFrame(lines)).mark_rule(strokeCap="round", clip=True).encode(
+            x=x, x2="x2:T", y=y, y2="y2:Q", color=color, tooltip=tip,
+            strokeWidth=alt.condition("datum.role == 'main'", alt.value(3), alt.value(2)),
+            strokeDash=alt.condition("datum.dash", alt.value([5, 4]), alt.value([1, 0]))),
+        alt.Chart(pd.DataFrame(dots + [dict(x=at(start), y=0, role="main", kind="none", tip="")])).transform_filter(
+            "datum.kind == 'commit'").mark_circle(
+            size=64, stroke=SURFACE, strokeWidth=2, opacity=1, clip=True).encode(
+            x="x:T", y="y:Q", color=color, tooltip=tip),
+        alt.Chart(pd.DataFrame(dots + [dict(x=at(start), y=0, role="main", kind="none", tip="")])).transform_filter(
+            "datum.kind == 'merge'").mark_circle(
+            size=120, stroke=SURFACE, strokeWidth=2.5, opacity=1, clip=True).encode(
+            x="x:T", y="y:Q", color=color, tooltip=tip),
+        alt.Chart(pd.DataFrame(dots + [dict(x=at(start), y=0, role="main", kind="none", tip="")])).transform_filter(
+            "datum.kind == 'planned'").mark_point(
+            size=90, strokeWidth=2.5, fill=SURFACE, filled=True, opacity=1, clip=True).encode(
+            x="x:T", y="y:Q", stroke=alt.Stroke("role:N", scale=scale, legend=None), tooltip=tip),
+        *_text(labels, "text", dy=-11, size=12, weight=600, color=INK, where="datum.strong"),
+        *_text(labels, "text", dy=-11, size=12, color=INK2, where="!datum.strong"),
+        *_text(labels, "who", dy=12, size=11, color=INK2),
+        alt.Chart(pd.DataFrame([{"x": at(today)}])).mark_rule(color=INK, opacity=0.45, strokeWidth=1).encode(x="x:T"),
+        alt.Chart(pd.DataFrame([{"x": at(today), "y": 0.62, "t": "today"}])).mark_text(
+            color=INK2, fontSize=11).encode(x="x:T", y="y:Q", text="t:N"),
+    ]
+    if shares:
+        layers += [alt.Chart(pd.DataFrame(shares)).mark_text(
+                       align="left", dx=12, fontSize=11, color=ROLES["shares"], text="▲", clip=True).encode(x="x:T", y="y:Q"),
+                   *_text(shares, "text", dx=26, size=12, color=INK)]
+    if marks:
+        layers += _text(marks, "text", dx=12, size=12, color=INK)
+    if halos:
+        # Last: drawn first, this layer made Vega fail on the whole chart in the browser.
+        layers.append(alt.Chart(pd.DataFrame(halos)).mark_circle(size=700, opacity=0.25, color=INK, clip=True).encode(
+            x="x:T", y="y:Q"))
+    return alt.layer(*layers).properties(height=ROW_HEIGHT * (len(rows) + 1) + 40).configure(
+        background=SURFACE, padding=12, font="system-ui, -apple-system, Segoe UI, sans-serif").configure_view(stroke=None)
+
+
+def _text(rows, field, dx=4, dy=0, size=12, weight=400, color=INK, where="true"):
+    """A text layer over a surface-colored outline of itself, so lines crossing the text stay behind it."""
+    base = alt.Chart(pd.DataFrame(rows)).transform_filter(where)
+    kw = dict(align="left", baseline="middle", dx=dx, dy=dy, fontSize=size, fontWeight=weight, clip=True)
+    enc = dict(x="x:T", y="y:Q", text=f"{field}:N")
+    return [base.mark_text(**kw, color=SURFACE, stroke=SURFACE, strokeWidth=5, strokeJoin="round").encode(**enc),
+            base.mark_text(**kw, color=color).encode(**enc)]
+
+
+LEGEND = ('<div style="font-size:13px;color:#666;display:flex;flex-wrap:wrap;gap:16px;margin:0 0 6px">'
+          '<span><span style="color:#338ced">●</span> yours</span>'
+          '<span><span style="color:#f18a59">▲</span> changes the same files as yours</span>'
+          '<span><span style="color:#6b6b6b">●</span> others</span>'
+          '<span>── happened (git)</span><span>- - - planned (PLAN.md)</span>'
+          '<span>○ planned merge</span><span>⋮ waits for</span></div>')
 
 
 def _task_table(tasks, status, notes):
-    st.dataframe([{"id": t.id, "task": t.title, "owner": t.owner, "start": t.start, "end": t.end,
-                   "status": status[t.id], "note": notes.get(t.id, ""), "after": ", ".join(t.after),
-                   "branch": t.branch, "files": ", ".join(t.files)} for t in tasks], hide_index=True)
+    with st.expander("Table"):
+        st.dataframe([{"id": t.id, "task": t.title, "owner": t.owner, "start": t.start, "end": t.end,
+                       "status": status[t.id], "note": notes.get(t.id, ""), "after": ", ".join(t.after),
+                       "branch": t.branch, "files": ", ".join(t.files)} for t in tasks], hide_index=True)
 
 
 # --- Steps: what a task can do now, and what waits for whom ---
@@ -122,18 +247,25 @@ def _step_lines(task_steps, status):
     return lines
 
 
-def _my_steps(tasks, status, me, today):
-    """For each of my unfinished tasks: its next step, so opening the page answers "what now?"."""
+def _task_steps(t, tasks, status, today):
+    return plan.steps(t.files, tasks, status, today, skip=t.id, started=status.get(t.id) == "in progress")
+
+
+def _mine(tasks, status, me):
+    """My unfinished tasks with files, the one in progress first."""
     mine = [t for t in tasks if me and t.owner.lower() == me.lower() and status[t.id] != "done" and t.files]
+    return sorted(mine, key=lambda t: (status[t.id] != "in progress", t.start))
+
+
+def _headline(tasks, status, me, today):
+    """One sentence at the top: what to do next on my current task."""
+    mine = _mine(tasks, status, me)
     if not mine:
         return
-    st.markdown(f"#### Your next steps, {_md(me)}")
-    cols = st.columns(min(len(mine), 3))
-    for n, t in enumerate(mine[:6]):
-        with cols[n % len(cols)].container(border=True):
-            st.markdown(f"**{_md(t.id)} {_md(t.title)}** · {status[t.id]}")
-            task_steps = plan.steps(t.files, tasks, status, today, skip=t.id, started=status[t.id] == "in progress")
-            st.markdown("\n".join(_step_lines(task_steps, status)))
+    t = mine[0]
+    first = _step_lines(_task_steps(t, tasks, status, today), status)[0]
+    more = f" · and {len(mine) - 1} more of yours on the graph" if len(mine) > 1 else ""
+    st.info(f"**{_md(t.id)} {_md(t.title)}** ({status[t.id]}) — {first.removeprefix('**Next:** ')}{more}")
 
 
 # --- The new-task form ---
@@ -195,8 +327,23 @@ def _add_draft(task):
 
 
 def _form(tasks, status, repo, base, prs, me, issues, today):
-    """The new-task form; returns the task as typed so far (drawn on the timeline), or None."""
+    """The new-task form; returns the task as typed so far (drawn on the graph), or None.
+
+    Left: only the sentence at first, then the files the AI found. Right: what that means, when to
+    start, and the button. Dates and owner are folded away because the suggestion is usually right.
+    """
     st.markdown("#### Add a task")
+    ask, answer = st.columns(2, gap="large")
+    with ask:
+        typed = _inputs(repo, base, prs, me, issues)
+    if typed is None:
+        return None
+    with answer:
+        return _schedule(*typed, tasks, status, me, today)
+
+
+def _inputs(repo, base, prs, me, issues):
+    """(title, files, issue number) as typed, or None before there is a sentence."""
     examples = _examples()
     if examples:
         st.pills("Try an example", examples, key="plan_example", on_change=_copy_example)
@@ -208,13 +355,16 @@ def _form(tasks, status, repo, base, prs, me, issues, today):
                              on_change=_copy_issue_title, args=(issue_titles,))
     title = st.text_input("Task", key="plan_title", placeholder="One sentence, e.g. Sort search results by price")
     title = title.strip()
+    if not title:
+        st.caption("The AI finds the files it will change; the graph shows when you can start.")
+        return None
 
     # A new sentence goes to the AI at once, unless the person already edited the files by hand.
     predicted = st.session_state.get("plan_prediction")
     untouched = st.session_state.get("plan_files", "") in ("", (predicted or {}).get("files", ""))
-    if title and untouched and (not predicted or predicted["title"] != title):
+    if untouched and (not predicted or predicted["title"] != title):
         _predict_files(repo, base, prs, me, title)
-    elif title and st.button("Predict files again", help="Runs the same analysis as the Analysis view."):
+    elif st.button("Predict files again", help="Runs the same analysis as the Analysis view."):
         _predict_files(repo, base, prs, me, title)
     predicted = st.session_state.get("plan_prediction")
     if predicted and predicted["title"] == title:
@@ -227,15 +377,17 @@ def _form(tasks, status, repo, base, prs, me, issues, today):
                 st.warning(_md(w))
     files_text = st.text_area("Files it will change, one per line", key="plan_files", height=100,
                               placeholder="src/app.py")
-    files = [f.strip(" `") for f in re.split(r"[\n,]+", files_text) if f.strip(" `")]
+    return title, [f.strip(" `") for f in re.split(r"[\n,]+", files_text) if f.strip(" `")], issue
 
+
+def _schedule(title, files, issue, tasks, status, me, today):
+    """The steps for the typed task, its suggested dates (editable) and the add button."""
     task_steps = plan.steps(files, tasks, status, today)
     if task_steps:
         st.info("\n".join(_step_lines(task_steps, status)))
     start_default, end_default, after_default = plan.schedule(task_steps, today)
     titles = {t.id: t.title for t in tasks}
     task_id = plan.next_id(tasks)
-    # Usually right as suggested, so folded away; the timeline shows the dates.
     with st.expander("Owner, dates and branch"):
         owner = st.text_input("Owner (GitHub login)", value=me)
         start_col, end_col = st.columns(2)
@@ -248,17 +400,16 @@ def _form(tasks, status, repo, base, prs, me, issues, today):
         branch = st.text_input("Branch", value=plan.branch_name(str(issue) if issue else task_id, title))
     st.caption(f"{_md(owner) or 'No owner'} · {start:%m/%d} – {end:%m/%d}"
                + (f" · after {', '.join(after)}" if after else ""))
-
     if end < start:
         st.error("End is before Start.")
     task = Task(task_id, title, owner.strip(), start, end, branch=branch.strip(), after=after, files=files,
                 issue=issue)
-    if not title or not owner.strip():
-        st.caption("Fill in the task and its owner (a GitHub login) to add it.")
+    if not owner.strip():
+        st.caption("Fill in the owner (a GitHub login) to add it.")
     st.button("Add to plan as a draft", type="primary", on_click=_add_draft, args=(task,),
-              disabled=not title or not owner.strip() or end < start,
+              disabled=not owner.strip() or end < start,
               help="Only in this browser session until it is saved or published.")
-    return task if title and end >= start else None
+    return task if end >= start else None
 
 
 # --- Drafts and publishing ---
@@ -301,31 +452,56 @@ def _drafts(drafts, repo, base, me):
 
 @st.fragment(run_every=REFRESH_SECONDS)
 def _watch(repo):
-    """Rerun the page when a branch, merge or PLAN.md commit lands, so nobody has to reload."""
+    """Rerun the page when a branch, merge or PLAN.md commit lands, or when a highlight runs out."""
     try:
         heads = git(repo, "for-each-ref", "--format=%(refname) %(objectname)")
     except RuntimeError:
         return
     seen = st.session_state.get("plan_heads")
     st.session_state["plan_heads"] = heads
-    if seen is not None and seen != heads:
+    recent = st.session_state.get("plan_recent", {})
+    expired = [k for k, (_, until) in recent.items() if until < time.time()]
+    for k in expired:
+        del recent[k]
+    if (seen is not None and seen != heads) or expired:
         st.rerun()
 
 
-def _announce(tasks, status, key):
-    """A toast for tasks that became done since this page last looked: their followers can move."""
-    done = {t.id for t in tasks if status.get(t.id) == "done"}
-    seen = st.session_state.setdefault("plan_done_seen", {}).get(key, done)
-    st.session_state["plan_done_seen"][key] = done
-    titles = {t.id: t.title for t in tasks}
-    for task_id in sorted(done - seen):
-        st.toast(f"{task_id} {titles[task_id]} is done: steps waiting for it can start now.")
+def _changes(tasks, status, key):
+    """{task id: "merged" | "started"} for tasks that changed since this page last looked (with a toast)."""
+    seen = st.session_state.setdefault("plan_status_seen", {}).get(key)
+    st.session_state["plan_status_seen"][key] = dict(status)
+    recent = st.session_state.setdefault("plan_recent", {})
+    if seen is not None:
+        for t in tasks:
+            before, now = seen.get(t.id), status.get(t.id)
+            if now == "done" and before != "done":
+                recent[t.id] = ("merged", time.time() + HALO_SECONDS)
+                st.toast(f"{t.owner} merged {t.id} {t.title}: steps waiting for it can start now.")
+            elif now == "in progress" and before not in ("in progress", "done"):
+                recent[t.id] = ("started", time.time() + HALO_SECONDS)
+                st.toast(f"{t.owner} started {t.id} {t.title}.")
+    return {k: kind for k, (kind, _) in recent.items()}
+
+
+def _roles(rows, status, me, focus):
+    """({task id: role}, [(task, files)] for other people's tasks that change the focus tasks' files)."""
+    focus_ids = {t.id for t in focus}
+    files = {f for t in focus for f in t.files}
+    roles, shared = {}, []
+    for t in rows:
+        mine = t.id in focus_ids or (me and t.owner.lower() == me.lower())
+        common = [f for f in t.files if f in files] if status[t.id] != "done" else []
+        roles[t.id] = "you" if mine else ("shares" if common else "other")
+        if common and not mine:
+            shared.append((t, common))
+    return roles, shared
 
 
 def show(repo, base, prs, me="", issues=()):
     st.subheader("Team plan")
-    st.caption(f"Tasks from {plan.PLAN_FILE} on `{base}`. Status comes from git: a branch means in progress, "
-               "a merged pull request means done. The page updates itself when git changes.")
+    st.caption(f"Branches from git and tasks from {plan.PLAN_FILE} on `{base}`. "
+               "The page updates itself when someone starts or merges a branch.")
     today = _today()
     loaded = plan.read(repo, base)
     if loaded is None:
@@ -337,8 +513,9 @@ def show(repo, base, prs, me="", issues=()):
         for w in warnings:
             st.warning(_md(w))
         status = plan.statuses(repo, base, tasks, prs)
+    tracks = plan.history(repo, base, tasks, prs) if tasks else {}
     _watch(repo)
-    _announce(tasks, status, (repo, base))
+    recent = _changes(tasks, status, (repo, base))
     if "plan_save_error" in st.session_state:
         st.error(f"Could not save: {st.session_state.pop('plan_save_error')}")
     # Drafts belong to one repository and base: switching either starts with none.
@@ -349,20 +526,27 @@ def show(repo, base, prs, me="", issues=()):
     status = {**status, **{t.id: "draft" for t in drafts}}
     notes = plan.notes(tasks, status, today)
 
-    _my_steps(tasks, status, me, today)
-    # Timeline and form side by side, so adding a draft or editing its files shows on the chart at once.
-    chart_col, form_col = st.columns([3, 2], gap="large")
-    with form_col:
-        typed = _form(tasks, status, repo, base, prs, me, issues, today)
-    with chart_col:
-        shown, shown_status = tasks, status
-        if typed:     # the task being typed, drawn like a draft until it is added
-            shown = tasks + [replace(typed, title=f"{typed.title} (preview)")]
-            shown_status = {**status, typed.id: "draft"}
-        if shown:
-            st.altair_chart(timeline(shown, shown_status, today, notes), width="stretch")
+    _headline(tasks, status, me, today)
+    # The graph is drawn above the form but after it runs, so the task being typed is on it.
+    graph_slot = st.container()
+    typed = _form(tasks, status, repo, base, prs, me, issues, today)
+    with graph_slot:
+        rows = sorted(tasks, key=lambda t: (status[t.id] == "draft", min(tracks[t.id].commits, default=t.start)
+                                            if t.id in tracks else t.start))
+        rows_status = dict(status)
+        if typed:      # the task being typed, drawn like a draft until it is added
+            rows, rows_status = rows + [typed], {**status, typed.id: "draft"}
+        focus = [typed] if typed else _mine(tasks, status, me)
+        waits = [(b, t, s.files) for t in focus for s in plan.steps(t.files, rows, rows_status, today, skip=t.id,
+                                                                     started=rows_status.get(t.id) == "in progress")
+                 for b in s.blockers]
+        if rows:
+            st.markdown(LEGEND, unsafe_allow_html=True)
+            roles, shared = _roles(rows, rows_status, me, focus)
+            chart = graph(rows, rows_status, tracks, today, roles, shared, waits, recent, notes)
+            st.altair_chart(chart, width="stretch")
         else:
-            st.caption("No tasks yet: the timeline appears with the first one.")
+            st.caption("No tasks yet: the graph appears with the first one.")
     if tasks:
         _task_table(tasks, status, notes)
     if drafts:

@@ -162,6 +162,46 @@ def statuses(repo, base, tasks, prs=()):
     return status
 
 
+@dataclass
+class Track:
+    """What git shows of a task's branch: its commit days and the day it was merged (None: not yet)."""
+    commits: list = field(default_factory=list)
+    merged: date = None
+
+
+def _days(text):
+    return [date.fromisoformat(d) for d in text.split()]
+
+
+def history(repo, base, tasks, prs=()):
+    """{task id: Track} from git, for the timeline: what actually happened, as opposed to the plan.
+
+    A merged branch is found by its merge commit on `base` (its commits are the merged side); a branch
+    in progress by its ref here, a remote's, or the pr/<number> ref an open pull request was fetched as.
+    """
+    merges = {}
+    for line in git(repo, "log", "--merges", "--format=%H %cs %s", base).splitlines():
+        sha, day, subject = line.split(" ", 2)
+        found = MERGE_RE.match(subject)
+        if found and (found[1] or found[2]) not in merges:
+            merges[found[1] or found[2]] = (sha, date.fromisoformat(day))
+    refs = git(repo, "for-each-ref", "--format=%(refname:short)", "refs/heads", "refs/remotes").split()
+    pr_refs = {p["branch"]: f"pr/{p['number']}" for p in prs}
+    tracks = {}
+    for t in tasks:
+        if not t.branch:
+            continue
+        if t.branch in merges:
+            sha, day = merges[t.branch]
+            tracks[t.id] = Track(_days(git(repo, "log", "--format=%cs", f"{sha}^1..{sha}^2")), day)
+            continue
+        ref = next((r for r in [t.branch, pr_refs.get(t.branch, "")] if r in refs), None) or next(
+            (r for r in refs if r.split("/", 1)[-1] == t.branch), None)
+        if ref:
+            tracks[t.id] = Track(_days(git(repo, "log", "--format=%cs", f"{base}..{ref}")))
+    return tracks
+
+
 def overlaps(tasks, status, files):
     """[(task, files it shares with `files`)] for tasks not done yet, in plan order."""
     found = []
