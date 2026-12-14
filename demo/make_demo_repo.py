@@ -15,9 +15,7 @@ from pathlib import Path
 
 MARKER = "impactmap-demo"          # file inside .git: only a repository made here is ever deleted
 PEOPLE = {"alice": "Alice Chen", "bob": "Bob Lin", "carol": "Carol Wu", "dave": "Dave Huang", "erin": "Erin Tsai"}
-EXAMPLES = ["Let customers pay with a saved credit card",
-            "Add sorting by price to the search results",
-            "Log users out after 15 minutes of inactivity"]
+EXAMPLES = ["Pay with a saved card", "Sort search results by price", "Log out idle users"]
 
 FILES = {
     "README.md": """# Bookshop

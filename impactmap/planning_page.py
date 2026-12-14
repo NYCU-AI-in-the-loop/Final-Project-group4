@@ -6,6 +6,7 @@ normal pull request, by hand or by a coding agent.
 """
 import os
 import re
+from dataclasses import replace
 from datetime import date
 
 import altair as alt
@@ -117,7 +118,8 @@ def _add_draft(task):
         st.session_state.pop(key, None)
 
 
-def _add_task(tasks, status, repo, base, prs, me, issues):
+def _form(tasks, status, repo, base, prs, me, issues):
+    """The new-task form; returns the task as typed so far (drawn on the timeline), or None."""
     st.subheader("Add a task")
     examples = _examples()
     if examples:
@@ -128,9 +130,7 @@ def _add_task(tasks, status, repo, base, prs, me, issues):
         issue = st.selectbox("Issue (optional)", [0, *issue_titles], key="plan_issue",
                              format_func=lambda n: f"#{n} {issue_titles[n]}" if n else "No issue",
                              on_change=_copy_issue_title, args=(issue_titles,))
-    title_col, owner_col = st.columns(2)
-    title = title_col.text_input("Task", key="plan_title", placeholder="e.g. Draw dependency arrows on the timeline")
-    owner = owner_col.text_input("Owner (GitHub login)", value=me)
+    title = st.text_input("Task", key="plan_title", placeholder="e.g. Draw dependency arrows on the timeline")
     # Set before the files box is drawn in this run, so the box shows the prediction.
     if st.button("Predict files with AI", disabled=not title.strip(),
                  help="Runs the same analysis as the Analysis view on the task text."):
@@ -141,8 +141,8 @@ def _add_task(tasks, status, repo, base, prs, me, issues):
         st.caption(f"{n} file{'' if n == 1 else 's'} predicted by {predicted['by']}. Check and edit them below.")
         for w in predicted["warnings"]:
             st.warning(_md(w))
-    files_text = st.text_area("Files it will change, one per line", key="plan_files",
-                              placeholder="impactmap/plan.py")
+    files_text = st.text_area("Files it will change, one per line", key="plan_files", height=110,
+                              placeholder="src/app.py")
     files = [f.strip(" `") for f in re.split(r"[\n,]+", files_text) if f.strip(" `")]
 
     # Same files as an unfinished task: start after it. The dates and After list are only defaults.
@@ -153,14 +153,19 @@ def _add_task(tasks, status, repo, base, prs, me, issues):
         st.warning("These tasks change the same files, so this one starts after them:\n" + "\n".join(lines))
     start_default, after_default = plan.suggestion(found) or (date.today(), [])
     titles = {t.id: t.title for t in tasks}
-    start_col, end_col, after_col = st.columns(3)
-    start = start_col.date_input("Start", value=start_default)
-    end = end_col.date_input("End", value=start_default)
-    after = after_col.multiselect("After", list(titles), default=after_default,
-                                  format_func=lambda i: f"{i} {titles[i]}")
     task_id = plan.next_id(tasks)
-    # With an issue, the branch starts with its number so the Analysis view links them ("30-add-export").
-    branch = st.text_input("Branch", value=plan.branch_name(str(issue) if issue else task_id, title))
+    # Usually right as suggested, so folded away; the timeline shows the dates.
+    with st.expander("Owner, dates and branch"):
+        owner = st.text_input("Owner (GitHub login)", value=me)
+        start_col, end_col = st.columns(2)
+        start = start_col.date_input("Start", value=start_default)
+        end = end_col.date_input("End", value=start_default)
+        after = st.multiselect("After", list(titles), default=after_default,
+                               format_func=lambda i: f"{i} {titles[i]}")
+        # With an issue, the branch starts with its number so the Analysis view links them ("30-add-export").
+        branch = st.text_input("Branch", value=plan.branch_name(str(issue) if issue else task_id, title))
+    st.caption(f"{_md(owner) or 'No owner'} · {start:%m/%d} – {end:%m/%d}"
+               + (f" · after {', '.join(after)}" if after else ""))
 
     if end < start:
         st.error("End is before Start.")
@@ -171,6 +176,7 @@ def _add_task(tasks, status, repo, base, prs, me, issues):
     st.button("Add to plan as a draft", type="primary", on_click=_add_draft, args=(task,),
               disabled=not title.strip() or not owner.strip() or end < start,
               help="Only in this browser session: nothing is written to the repository or GitHub.")
+    return task if title.strip() and end >= start else None
 
 
 def _drafts(drafts):
@@ -203,9 +209,20 @@ def show(repo, base, prs, me="", issues=()):
     drafts = st.session_state["plan_drafts"]
     tasks = tasks + drafts
     status = {**status, **{t.id: "draft" for t in drafts}}
+    # Timeline and form side by side, so adding a draft or editing its files shows on the chart at once.
+    chart_col, form_col = st.columns([3, 2], gap="large")
+    with form_col:
+        typed = _form(tasks, status, repo, base, prs, me, issues)
+    with chart_col:
+        shown, shown_status = tasks, status
+        if typed:     # the task being typed, drawn like a draft until it is added
+            shown = tasks + [replace(typed, title=f"{typed.title} (preview)")]
+            shown_status = {**status, typed.id: "draft"}
+        if shown:
+            st.altair_chart(timeline(shown, shown_status, date.today()), width="stretch")
+        else:
+            st.caption("No tasks yet: the timeline appears with the first one.")
     if tasks:
-        st.altair_chart(timeline(tasks, status, date.today()), width="stretch")
         _task_table(tasks, status)
-    _add_task(tasks, status, repo, base, prs, me, issues)
     if drafts:
         _drafts(drafts)
