@@ -32,7 +32,8 @@ from impactmap.repo_scan import git
 SURFACE, INK, INK2, GRID, AXIS = "#191919", "#efefef", "#9c9c9c", "#262626", "#474747"
 ROLES = {"you": "#338ced", "shares": "#f18a59", "other": "#6b6b6b", "main": "#9c9c9c"}
 ROW_HEIGHT = 46
-SLANT, BEND = pd.Timedelta(hours=10), 0.4   # a branch turns on a slant this wide, this far above its row
+SLANT, BEND = pd.Timedelta(hours=12), 0.45  # a branch turns on a curve this wide, this far above its row
+CURVE_POINTS = 8
 DAYS_BEFORE, DAYS_AFTER = 7, 10      # the window shown around today
 HALO_SECONDS = 12                     # how long a fresh merge or branch stays highlighted
 DEMO_MARKER = "impactmap-demo"        # in .git of a repository made by demo/make_demo_repo.py
@@ -72,7 +73,7 @@ def graph(rows, status, tracks, today, roles, shared=(), waits=(), recent=None, 
     """
     recent, notes = recent or {}, notes or {}
     ys = {t.id: -n for n, t in enumerate(rows, 1)}
-    lines, dots, labels, halos = [], [], [], []
+    lines, curves, dots, labels, halos = [], [], [], [], []
     start = today - timedelta(days=DAYS_BEFORE)
     end = today + timedelta(days=DAYS_AFTER)
 
@@ -94,12 +95,22 @@ def graph(rows, status, tracks, today, roles, shared=(), waits=(), recent=None, 
         def line(a, b, ya, yb, dash):
             lines.append(dict(x=at(a), x2=at(b), y=ya, y2=yb, role=role, dash=dash, tip=tip))
 
-        def fork(day, dash):          # straight down from main, turning on a slant just above the row
-            line(day - SLANT, day - SLANT, 0, y + BEND, dash)
-            line(day - SLANT, day, y + BEND, y, dash)
+        def curve(start, corner, end, dash):   # a quadratic Bezier, sampled into a short polyline
+            seg = len(curves)
+            for n in range(CURVE_POINTS + 1):
+                u = n / CURVE_POINTS
+                xs = [pd.Timestamp(p[0]).value for p in (start, corner, end)]
+                ys_ = [p[1] for p in (start, corner, end)]
+                bx = (1 - u) ** 2 * xs[0] + 2 * (1 - u) * u * xs[1] + u ** 2 * xs[2]
+                by = (1 - u) ** 2 * ys_[0] + 2 * (1 - u) * u * ys_[1] + u ** 2 * ys_[2]
+                curves.append(dict(x=at(pd.Timestamp(int(bx))), y=by, seg=seg, n=n, role=role, dash=dash, tip=tip))
 
-        def join(day, dash):          # up on a slant from the row, then straight up into main
-            line(day - SLANT, day, y, y + BEND, dash)
+        def fork(day, dash):          # straight down from main, curving into the row just above it
+            line(day - SLANT, day - SLANT, 0, y + BEND, dash)
+            curve((day - SLANT, y + BEND), (day - SLANT, y), (day, y), dash)
+
+        def join(day, dash):          # curving up out of the row, then straight up into main
+            curve((day - SLANT, y), (day, y), (day, y + BEND), dash)
             line(day, day, y + BEND, 0, dash)
 
         first = pd.Timestamp(first)
@@ -150,19 +161,23 @@ def graph(rows, status, tracks, today, roles, shared=(), waits=(), recent=None, 
     layers = [
         alt.Chart(pd.DataFrame(lines)).mark_rule(strokeCap="round", clip=True).encode(
             x=x, x2="x2:T", y=y, y2="y2:Q", color=color, tooltip=tip,
-            strokeWidth=alt.condition("datum.role == 'main'", alt.value(3), alt.value(2)),
+            strokeWidth=alt.condition("datum.role == 'main'", alt.value(4), alt.value(3)),
+            strokeDash=alt.condition("datum.dash", alt.value([5, 4]), alt.value([1, 0]))),
+        alt.Chart(pd.DataFrame(curves or [dict(x=at(start), y=0, seg=-1, n=0, role="main", dash=False, tip="")])).mark_line(
+            strokeWidth=3, strokeCap="round", strokeJoin="round", clip=True).encode(
+            x="x:T", y="y:Q", detail="seg:N", order="n:Q", color=color, tooltip=tip,
             strokeDash=alt.condition("datum.dash", alt.value([5, 4]), alt.value([1, 0]))),
         alt.Chart(pd.DataFrame(dots + [dict(x=at(start), y=0, role="main", kind="none", tip="")])).transform_filter(
             "datum.kind == 'commit'").mark_circle(
-            size=64, stroke=SURFACE, strokeWidth=2, opacity=1, clip=True).encode(
+            size=90, stroke=SURFACE, strokeWidth=2, opacity=1, clip=True).encode(
             x="x:T", y="y:Q", color=color, tooltip=tip),
         alt.Chart(pd.DataFrame(dots + [dict(x=at(start), y=0, role="main", kind="none", tip="")])).transform_filter(
             "datum.kind == 'merge'").mark_circle(
-            size=120, stroke=SURFACE, strokeWidth=2.5, opacity=1, clip=True).encode(
+            size=150, stroke=SURFACE, strokeWidth=2.5, opacity=1, clip=True).encode(
             x="x:T", y="y:Q", color=color, tooltip=tip),
         alt.Chart(pd.DataFrame(dots + [dict(x=at(start), y=0, role="main", kind="none", tip="")])).transform_filter(
             "datum.kind == 'planned'").mark_point(
-            size=90, strokeWidth=2.5, fill=SURFACE, filled=True, opacity=1, clip=True).encode(
+            size=110, strokeWidth=3, fill=SURFACE, filled=True, opacity=1, clip=True).encode(
             x="x:T", y="y:Q", stroke=alt.Stroke("role:N", scale=scale, legend=None), tooltip=tip),
         *_text(labels, "text", dy=-11, size=12, weight=600, color=INK, where="datum.strong"),
         *_text(labels, "text", dy=-11, size=12, color=INK2, where="!datum.strong"),
