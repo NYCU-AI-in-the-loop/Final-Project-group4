@@ -302,3 +302,20 @@ Checked: 49 tests pass; headless AppTest in mock mode: submitting the form rende
 
 **Kept / changed:** kiki's suggested fix as written; point 3 was already in the PR body.
 **Checked:** 106 tests pass (104 + 2 new; the Also me UI test was extended and seen failing first).
+
+---
+
+## 2026-12-13 — Plan view: task creation on a timeline from PLAN.md `new feature`
+
+**Who:** hansliao2015 · **Tool / model:** Claude Code, Claude Opus 5.5 (app runs: claude-haiku-5-5) · branch `feat/planning-page` · **Related:** CP3 split (專案任務建立, 盛瑋 and 漢軒); DECISIONS.md to follow once the team agrees
+
+1. "我覺得我們的理解不太一樣……timeline view 的渲染會根據專案的文件(source of truth)，這個文件可以由llm幫忙維護" → instead of the database the team discussed, the timeline is read from `PLAN.md` on the base branch and status comes from git; built on a separate Plan page so it does not collide with the Analysis page. AI wrote `impactmap/plan.py`, `planning_page.py` and the prototype.
+2. "表單按送出之後直接開pr，會不會有點太武斷了……demo的時候也會讓其他人試用" → new tasks become session drafts first; only the demo repository (`demo/make_demo_repo.py`) can save them to PLAN.md, and nothing is posted to GitHub.
+3. "github tokens我要給他什麼權限？" → classic token with `public_repo` only (summarised; the token stays in `.env`). The owner field defaults to the token's login, and an issue can be picked as the task.
+4. "感覺有點拖累開發……從最現實的情況去想" and "重複造輪子、agent衝突這點，其實並沒有那麼嚴重" → I rejected "agents collide" as the main problem. We settled on a planning helper: one sentence → the AI predicts files → conflicts and steps are computed (not by the AI) → the developer reviews and adjusts. Waiting is suggested, never forced.
+5. "盡量從ux角度去想怎麼樣是懶人受益的做法" → per-file steps ("start now with X, Y after T2"), a one-line headline, example tasks, two-person demo scripts (`demo/act.py start|merge`).
+6. "做成像git graph(vscode套件)那樣，是以branch為單位？" and "一個人做完功能，畫面會自動跟著變動" → the timeline became a git graph that runs into the future (dataviz skill for colours and marks), updates itself every 3 s with a toast when a teammate starts or merges a branch. Later: thicker lines that curve into their rows.
+7. "這部分好像做了太多功能？CP2……分工不均" → screenshots and a Notion page for the team; parts to hand over listed there. Compared with the Analysis graph: Plan only draws tasks in PLAN.md and checks planned files, not real diffs or imports, so Analysis stays until the two are merged.
+
+**Kept / changed:** PLAN.md instead of a database, the separate page, drafts before any write, and the split proposal are my calls, waiting for the team. I asked for the graph style, curves and the live update; the AI dropped drag-to-pan (a fixed 7-days-back window instead) while fixing a graph that stopped redrawing.
+**Checked:** 129 tests pass (23 new in `tests/test_plan.py`, fake model clients). Two browser windows on the demo repo (Playwright): Alice's merge showed up on Bob's graph with a toast within about 3 s. Haiku on "Pay with a saved card" gave the same 3 files on 3 runs. Not covered: GitHub URL repos are cached about 10 minutes, so they are not live.

@@ -14,10 +14,12 @@ from impactmap.analyze import analyze, for_user, next_steps
 from impactmap.predictor import OffTopic, resolve_model, KEY_NAMES
 from impactmap.model_picker import model_picker
 from impactmap.team_diagram import team_diagram
+from impactmap import planning_page
 
 load_dotenv(Path(__file__).resolve().parent / ".env")
 
-DEFAULT_REPO = "https://github.com/fastapi/full-stack-fastapi-template"
+# IMPACTMAP_REPO / IMPACTMAP_BASE only change what the fields start with (e.g. a local clone for testing).
+DEFAULT_REPO = os.getenv("IMPACTMAP_REPO") or "https://github.com/fastapi/full-stack-fastapi-template"
 
 
 @st.cache_data(ttl=600, show_spinner="Cloning / updating repository and fetching open PRs...")
@@ -151,6 +153,10 @@ def affected_table(rows):
 st.set_page_config(page_title="Impact Map", layout="wide")
 st.title("Impact Map")
 st.caption("Before you start, see who is touching the same code.")
+# Two views of the same repository. Not pages in the sidebar (see the settings note below); the
+# choice is kept in the URL (?view=Plan), so a link opens the plan directly.
+view = st.segmented_control("View", ["Analysis", "Plan"], default="Analysis", required=True, key="view",
+                            bind="query-params", label_visibility="collapsed")
 
 available_providers = [p for p, name in KEY_NAMES.items() if os.getenv(name, "").strip()]
 if not mock.enabled():
@@ -167,7 +173,8 @@ also_me = st.session_state.get("also_me", [])
 
 # Settings stay under the title (not in the sidebar: toggling it lagged after an analysis),
 # in an expander that starts open so first-time users see the repository, and can fold it away.
-with st.expander("Repository and settings", expanded=True):
+# It starts folded when IMPACTMAP_REPO picks the repository (a demo): the caption below still names it.
+with st.expander("Repository and settings", expanded=not os.getenv("IMPACTMAP_REPO")):
     repo_input = st.text_input("GitHub URL or local repository path", value=DEFAULT_REPO)
     try:
         repo, prs, repo_warnings = load_repo(repo_input)
@@ -176,8 +183,10 @@ with st.expander("Repository and settings", expanded=True):
         repo_error = e
     if not repo_error:
         col_me, col_base, col_days = st.columns(3)
-        me = col_me.text_input("Your GitHub login (excluded from warnings)", value=my_login())
-        base = col_base.text_input("Base branch", value=repo_scan.default_base(repo))
+        # In the URL too (?me=bob): two windows can be two people, e.g. in a demo.
+        me = col_me.text_input("Your GitHub login (excluded from warnings)", value=my_login(), key="me",
+                               bind="query-params")
+        base = col_base.text_input("Base branch", value=os.getenv("IMPACTMAP_BASE") or repo_scan.default_base(repo))
         days = col_days.number_input("Recent-author window (days)", 7, 365, 90)
         # What is in effect now, next to the login: one typed but not applied with Enter shows the old one.
         st.caption(identity.describe(me, also_me, fmt=md_code))
@@ -186,6 +195,9 @@ if repo_error:
     st.stop()
 st.caption(f"`{repo_input}` · {len(prs)} open PRs loaded as in-flight work" if prs else
            f"`{repo_input}` · local path: run `git fetch` there first so teammates' branches are up to date.")
+if view == "Plan":
+    planning_page.show(repo, base, prs, me, issues=load_team(repo_input)[0])
+    st.stop()
 
 ISSUE_TEXT_LIMIT = 4000   # characters of an issue sent to the AI
 MAX_ISSUE_HINTS = 6
