@@ -478,3 +478,178 @@ def test_the_demo_reset_clears_read_only_files(tmp_path):
     assert not locked.exists()
     path = build(tmp_path / "bookshop", today=TODAY)
     assert build(path, today=TODAY) == path              # built again over the first one
+
+
+# --- What branches really change: files not in the plan, and branches not in the plan ---
+
+def _edit(repo, branch, path, who, new=True):
+    """`who` commits a change to `path` on `branch`, then main is checked out again."""
+    run(repo, 'checkout', '-q', *(['-b', branch, 'main'] if new else [branch]))
+    with open(repo / path, 'a', encoding='utf-8') as out:
+        out.write('\n# edit\n')
+    run(repo, 'add', '.')
+    run(repo, 'commit', '-qm', f'edit {path}', f'--author={who} <{who.split()[0].lower()}@example.com>')
+    run(repo, 'checkout', '-q', 'main')
+
+
+@pytest.fixture
+def shop(tmp_path):
+    from demo.make_demo_repo import build
+    return build(tmp_path / 'bookshop', today=TODAY)
+
+
+def _plan_page(repo, me, also_me=()):
+    from impactmap import planning_page
+    planning_page.show(repo, "main", [], me, also_me=also_me)
+
+
+def _open(shop, me, also_me=()):
+    from streamlit.testing.v1 import AppTest
+    app = AppTest.from_function(_plan_page, args=(str(shop), me, also_me), default_timeout=30).run()
+    assert not app.exception
+    return app
+
+
+def _type(app, title, files):
+    next(t for t in app.text_input if t.label == 'Task').input(title).run()
+    next(t for t in app.text_area if t.label.startswith('Files')).input(files).run()
+    assert not app.exception
+    return app.info[-1].value
+
+
+def test_match_branches_fills_changed_files_and_keeps_the_rest_apart():
+    from impactmap.repo_scan import Branch
+    tasks = [Task("T1", "Login", "carol", TODAY, TODAY, branch="fix/login", files=["auth.py", "db.py"]),
+             Task("T2", "Old", "dave", TODAY, TODAY, branch="feat/old", files=["old.py"]),
+             Task("T3", "Pay", "alice", TODAY, TODAY, branch="feat/pay", files=["pay.py"])]
+    status = {"T1": "in progress", "T2": "done", "T3": "in progress"}
+    prs = [{"number": 7, "title": "Pay by card", "login": "alice", "branch": "feat/pay"},
+           {"number": 8, "title": "Fix typo", "login": "zoe", "branch": "typo"}]
+    branches = [Branch("origin/fix/login", "Carol C", ["auth.py", "emails.py"], "c@x.org"),
+                Branch("origin/feat/pay", "Alice A", ["pay.py"], "a@x.org"),     # the same branch as pr/7
+                Branch("pr/7", "Alice A", ["pay.py", "cart.py"], "a@x.org"),
+                Branch("pr/8", "Zoe Z", ["README.md"], "z@x.org"),
+                Branch("feat/old", "Dave D", ["old.py"], "d@x.org")]             # commits after its merge
+    found, others = plan.match_branches(tasks, status, [(b, [TODAY]) for b in branches], prs)
+    t1, t2, t3 = found
+    assert (t1.off_plan, t1.all_files) == (["emails.py"], ["auth.py", "db.py", "emails.py"])   # db.py: still planned
+    assert (t2.changed, t3.off_plan) == ([], ["cart.py"])
+    assert [(o.branch, o.title, o.owner, o.email) for o in others] == [
+        ("typo", "Fix typo", "zoe", ""), ("feat/old", "feat/old", "Dave D", "d@x.org")]
+    assert plan.entry(t1) == plan.entry(tasks[0])              # never written into PLAN.md
+
+
+def test_a_file_changed_outside_the_plan_holds_up_a_task_like_a_planned_one():
+    carol = Task("T4", "Login", "carol", TODAY, TODAY, files=["auth.py"], changed=["auth.py", "emails.py"])
+    step, = plan.steps(["emails.py"], [carol], {"T4": "in progress"}, TODAY)
+    assert step.blockers == [carol]
+    assert plan.notes([carol], {"T4": "in progress"}, TODAY) == {"T4": "changes 1 file not in its plan"}
+
+
+def test_ui_a_branch_that_is_not_in_the_plan_is_drawn_and_its_files_are_not_called_free(shop, no_ai):
+    _edit(shop, 'zoe/hotfix', 'shop/catalog.py', 'zoe')
+    app = _open(shop, 'bob')
+    table = app.dataframe[0].value
+    row = table[table['status'] == 'not in the plan'].iloc[0]
+    assert (row['owner'], row['branch'], row['changed, not in plan']) == ('zoe', 'zoe/hotfix', 'shop/catalog.py')
+    steps = _type(app, 'Sort the catalog', 'shop/catalog.py')
+    assert 'Check with zoe first: `shop/catalog.py` is already changed on `zoe/hotfix`' in steps
+    assert 'Start any time' not in steps and 'start now' not in steps
+    steps = _type(app, 'Sort the catalog', 'shop/catalog.py\nshop/db.py')
+    assert 'start now with `shop/db.py`.' in steps and 'Check with zoe first' in steps
+
+
+def test_ui_a_file_changed_outside_its_plan_says_so(shop, no_ai):
+    _edit(shop, 'fix/4-login-timeout', 'shop/catalog.py', 'carol', new=False)
+    steps = _type(_open(shop, 'bob'), 'Sort the catalog', 'shop/catalog.py')
+    assert "wait for carol's T4" in steps
+    assert "`shop/catalog.py` is already changed on T4's branch, not in its plan" in steps
+
+
+def test_ui_a_colliding_branch_that_is_not_in_the_plan_changes_the_headline(shop, no_ai):
+    _edit(shop, 'zoe/hotfix', 'shop/search.py', 'zoe')
+    headline = _open(shop, 'bob').info[0].value
+    assert 'T3' in headline and 'Check with zoe first' in headline and 'nobody else' not in headline
+    assert 'carry on with `shop/models.py`' in headline
+
+
+def test_ui_my_own_branch_that_is_not_in_the_plan_is_no_collision(shop, no_ai):
+    _edit(shop, 'zoe/hotfix', 'shop/catalog.py', 'Zoe Z')
+    assert 'Check with' in _type(_open(shop, 'zoe1'), 'Sort the catalog', 'shop/catalog.py')
+    steps = _type(_open(shop, 'zoe1', ('zoe@example.com',)), 'Sort the catalog', 'shop/catalog.py')
+    assert 'Start any time' in steps
+
+
+def test_ui_a_repository_without_plan_md_still_shows_its_branches(shop, no_ai):
+    run(shop, 'rm', '-q', 'PLAN.md')
+    run(shop, 'commit', '-qm', 'no plan')
+    assert set(_open(shop, 'bob').dataframe[0].value['status']) == {'not in the plan'}
+
+
+def test_a_branch_with_its_own_history_does_not_hide_the_others(shop):
+    from impactmap.repo_scan import in_flight_branches
+    _edit(shop, 'zoe/hotfix', 'shop/catalog.py', 'zoe')
+    run(shop, 'checkout', '-q', '--orphan', 'gh-pages')
+    run(shop, 'commit', '-qm', 'site')
+    run(shop, 'checkout', '-q', 'main')
+    names = [b.name for b in in_flight_branches(shop, 'main')]
+    assert 'zoe/hotfix' in names and 'gh-pages' not in names
+
+
+def test_ui_also_me_can_be_picked_on_the_plan_view(monkeypatch, shop, no_ai):
+    import dotenv
+    from streamlit.testing.v1 import AppTest
+    from impactmap import github
+    _edit(shop, 'zoe/hotfix', 'shop/search.py', 'Zoe Z')
+    monkeypatch.setattr(dotenv, 'load_dotenv', lambda *a, **k: None)
+    monkeypatch.setattr(github, 'current_login', lambda: '')
+    monkeypatch.setenv('IMPACTMAP_MOCK', '1')
+    monkeypatch.setenv('IMPACTMAP_REPO', str(shop))
+    monkeypatch.setenv('IMPACTMAP_BASE', 'main')
+    app = AppTest.from_file('../app.py', default_timeout=30)
+    app.query_params['view'], app.query_params['me'] = 'Plan', 'bob'
+    app.run()
+    assert 'Check with Zoe Z first' in app.info[0].value
+    picker = next(m for m in app.multiselect if m.label.startswith('Also me'))
+    picker.set_value(['zoe@example.com']).run()
+    assert not app.exception and 'Carry on' in app.info[0].value
+    app.segmented_control[0].set_value('Analysis').run()          # both views share the picks
+    app.segmented_control[0].set_value('Plan').run()
+    assert not app.exception and 'Carry on' in app.info[0].value
+
+
+def test_tasks_on_one_branch_do_not_wait_for_each_other():
+    from impactmap.repo_scan import Branch
+    tasks = [Task("T1", "a", "bob", TODAY, TODAY, branch="x", files=["a.py"]),
+             Task("T2", "b", "bob", TODAY, TODAY, branch="x", files=["b.py"])]
+    status = {"T1": "in progress", "T2": "in progress"}
+    tasks, _ = plan.match_branches(tasks, status, [(Branch("x", "bob", ["a.py", "b.py", "c.py"]), [TODAY])])
+    assert [t.off_plan for t in tasks] == [["c.py"], ["c.py"]]
+    assert [s.blockers for s in plan.steps(tasks[0].all_files, tasks, status, TODAY, skip="T1", started=True)] == [[]]
+
+
+def test_a_renamed_file_counts_under_its_old_name_too(shop):
+    from impactmap.repo_scan import in_flight_branches
+    run(shop, 'checkout', '-q', '-b', 'zoe/rename')
+    run(shop, 'mv', 'shop/catalog.py', 'shop/books.py')
+    run(shop, 'commit', '-qm', 'rename')
+    run(shop, 'checkout', '-q', 'main')
+    files = next(b.files for b in in_flight_branches(shop, 'main') if b.name == 'zoe/rename')
+    assert sorted(files) == ['shop/books.py', 'shop/catalog.py']
+
+
+def test_only_the_first_unplanned_branches_are_named():
+    from impactmap import planning_page
+    talk = [(plan.Unplanned(f"fix/{n}", f"fix/{n}", f"dev{n}", "", ["a.py"], [TODAY]), ["a.py"]) for n in range(4)]
+    text = planning_page._check_first(talk)
+    assert "dev1" in text and "dev2" not in text and "2 more branches outside the plan also change these files" in text
+
+
+def test_ui_two_tasks_that_both_changed_a_file_are_not_told_to_wait_for_each_other(shop, no_ai):
+    _edit(shop, 'feat/3-search-filters', 'README.md', 'bob', new=False)
+    assert 'Carry on' in _open(shop, 'bob').info[0].value               # only bob changed it so far
+    _edit(shop, 'feat/2-coupon-codes', 'README.md', 'alice', new=False)
+    for me, other, theirs in (('bob', 'alice', 'T2'), ('alice', 'bob', 'T3')):
+        headline = _open(shop, me).info[0].value
+        assert f"Agree with {other} who merges first: `README.md` is already changed on your branch and on {theirs}'s." in headline
+        assert 'wait for' not in headline

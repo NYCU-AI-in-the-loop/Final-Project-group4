@@ -121,9 +121,12 @@ def in_flight_branches(repo, base):
         seen.add(key)
         merged = subprocess.run(["git", "-C", str(repo), "merge-base", "--is-ancestor", short, base],
                                 capture_output=True).returncode == 0
-        if merged:
+        # A branch with its own history (e.g. gh-pages) has nothing to compare with and never merges here.
+        if merged or subprocess.run(["git", "-C", str(repo), "merge-base", base, short],
+                                    capture_output=True).returncode == 1:
             continue
-        files = git(repo, "diff", "--name-only", f"{base}...{short}").splitlines()
+        # --no-renames: a renamed file counts under both names, since others still edit the old one.
+        files = git(repo, "diff", "--name-only", "--no-renames", f"{base}...{short}").splitlines()
         if files:
             author, email = git(repo, "log", "-1", "--format=%an%x00%ae", short).strip().split("\0", 1)
             branches.append(Branch(short, author, files, email.lower()))
