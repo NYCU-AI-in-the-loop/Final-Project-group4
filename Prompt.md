@@ -261,6 +261,14 @@ Checked: 49 tests pass; headless AppTest in mock mode: submitting the form rende
 
 ---
 
+## 2026-12-02 — Merge day worksheet `summary`
+
+**Who:** kiki · **Tool / model:** Claude Code, Claude Opus 5.5 · branch `docs/merge-day` · **Related:** DECISIONS.md 2026-12-01 "Merge day"
+
+1. (summarised) Fill in the merge day worksheet afterwards for the merges on 2026-12-01 → AI drafted `docs/merge_day.md` and the DECISIONS entry from the PRs and merge commits.
+
+**Kept / changed:** wrote the team check answers myself.
+**Checked:** PR numbers, merge times and conflicts against GitHub and `git log`.
 ## 2026-12-01 — Exclude the user's own commits by email `bug fix`
 
 **Who:** hansliao2015 · **Tool / model:** Claude Code, Claude Opus 5.5 · branch `fix/22-exclude-own-commits` · **Related:** issue #22, DECISIONS.md 2026-12-01 (own work)
