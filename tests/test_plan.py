@@ -394,3 +394,87 @@ def test_ui_demo_repository_saves_drafts_and_announces_merged_tasks(tmp_path, no
     act(path, "merge", "T2")
     app.run()
     assert any('alice merged T2 Coupon codes at checkout' in t.value for t in app.toast)
+
+
+def test_file_names_with_spaces_stay_whole():
+    tasks, _ = plan.parse("## T1 — x\n**Owner:** a\n**Start:** 2026-12-15\n**End:** 2026-12-15\n"
+                          "**Files:** `docs/My File.md`, `app.py`\n")
+    assert tasks[0].files == ["docs/My File.md", "app.py"]
+
+
+def test_renumber_gives_taken_ids_the_next_free_number_and_follows_them_in_after():
+    taken = [Task("T7", "Alice task", "alice", TODAY, TODAY)]
+    drafts = [Task("T7", "Pay by card", "bob", TODAY, TODAY, branch="t7-pay-by-card"),
+              Task("T8", "Card receipts", "bob", TODAY, TODAY, branch="my-branch", after=["T7"])]
+    renamed = plan.renumber(drafts, taken)
+    assert [(t.id, t.branch, t.after) for t in renamed] == [("T8", "t8-pay-by-card", []),
+                                                           ("T9", "my-branch", ["T8"])]
+    assert plan.renumber(renamed, taken) == renamed          # nothing taken: unchanged
+
+
+def test_two_people_saving_the_same_new_id_both_keep_their_task(tmp_path):
+    from demo.make_demo_repo import build
+    path = build(tmp_path / "bookshop", today=TODAY)
+    tasks, _ = plan.read(path, "main")
+    tid = plan.next_id(tasks)                  # both windows offer the same id
+    plan.append(path, "main", [Task(tid, "Alice task", "alice", TODAY, TODAY)], "alice")
+    saved = plan.append(path, "main", [Task(tid, "Bob task", "bob", TODAY, TODAY)], "bob")
+    assert saved[0].id != tid
+    tasks, warnings = plan.read(path, "main")
+    assert warnings == [] and [t.title for t in tasks[-2:]] == ["Alice task", "Bob task"]
+
+
+def test_ui_a_draft_whose_id_was_saved_by_someone_else_moves_to_the_next_id(tmp_path, no_ai):
+    from streamlit.testing.v1 import AppTest
+    from demo.make_demo_repo import build
+    path = str(build(tmp_path / "bookshop", today=TODAY))
+    bob = AppTest.from_function(_plan_view, args=(path, [], "bob"), default_timeout=30).run()
+    next(t for t in bob.text_input if t.label == 'Task').input('Bob task').run()
+    next(b for b in bob.button if b.label == 'Add to plan as a draft').click().run()
+    tid = plan.next_id(plan.read(path, "main")[0])
+    plan.append(path, "main", [Task(tid, "Alice task", "alice", TODAY, TODAY)], "alice")
+    bob.run()
+    assert not bob.exception
+    assert f'## T{int(tid[1:]) + 1} — Bob task' in bob.code[0].value
+    next(b for b in bob.button if b.label == 'Save to PLAN.md').click().run()
+    assert [t.title for t in plan.read(path, "main")[0][-2:]] == ["Alice task", "Bob task"]
+
+
+def test_ui_after_an_ai_error_the_next_task_is_predicted_again(repo, monkeypatch):
+    from streamlit.testing.v1 import AppTest
+    from impactmap import planning_page
+    from impactmap.analyze import ImpactRow, Report
+    from impactmap.predictor import OffTopic
+    monkeypatch.setattr(planning_page, '_provider', lambda: ('claude', 'fake'))
+    monkeypatch.setattr(planning_page, '_today', lambda: TODAY)
+    answers = {'Log out idle users': ['app.py'], 'Add a wishlist page': ['README.md']}
+
+    def fake_analyze(repo_path, text, **kwargs):
+        if text not in answers:
+            raise OffTopic("This does not describe a change to the code.")
+        return Report([ImpactRow(f, 'predicted', 'r', 0.9, 'ai', [], [], []) for f in answers[text]], [], [], 'ai')
+    monkeypatch.setattr(planning_page, 'analyze', fake_analyze)
+    app = AppTest.from_function(_plan_view, args=(str(repo), []), default_timeout=30).run()
+    for text in ('Log out idle users', 'What is the weather today?', 'Add a wishlist page'):
+        next(t for t in app.text_input if t.label == 'Task').input(text).run()
+    assert next(t for t in app.text_area if t.label.startswith('Files')).value == 'README.md'
+
+
+def test_a_task_in_progress_with_free_files_is_told_to_carry_on():
+    from impactmap import planning_page
+    steps = [plan.Step(["app.py"], [], TODAY, [])]
+    assert 'Start any time' in planning_page._step_lines(steps, {})[0]
+    assert 'Start any time' not in planning_page._step_lines(steps, {}, started=True)[0]
+
+
+def test_the_demo_reset_clears_read_only_files(tmp_path):
+    """Git's object files are read-only, and Windows refuses to delete those (PermissionError)."""
+    import os, stat
+    from demo.make_demo_repo import _writable_and_retry, build
+    locked = tmp_path / "object"
+    locked.write_text("x")
+    os.chmod(locked, stat.S_IREAD)
+    _writable_and_retry(os.remove, str(locked), PermissionError())
+    assert not locked.exists()
+    path = build(tmp_path / "bookshop", today=TODAY)
+    assert build(path, today=TODAY) == path              # built again over the first one

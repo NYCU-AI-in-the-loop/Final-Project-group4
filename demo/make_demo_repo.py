@@ -8,6 +8,7 @@ to reset the demo after visitors have tried things.
 """
 import os
 import shutil
+import stat
 import subprocess
 import sys
 from datetime import date, datetime, timedelta
@@ -277,13 +278,20 @@ class Repo:
         self.git("commit", "-q", "-m", message, who=who, days_ago=days_ago)
 
 
+def _writable_and_retry(remove, name, _):
+    """Git's object files are read-only, and Windows will not delete a read-only file."""
+    os.chmod(name, stat.S_IWRITE)
+    remove(name)
+
+
 def build(path, today=None):
     today = today or date.today()
     path = Path(path)
     if path.exists():
         if not (path / ".git" / MARKER).exists():
             sys.exit(f"{path} exists and was not made by this script; choose another path.")
-        shutil.rmtree(path)
+        # Python 3.12 renamed onerror to onexc; the handler fits both.
+        shutil.rmtree(path, **{"onexc" if sys.version_info >= (3, 12) else "onerror": _writable_and_retry})
     path.mkdir(parents=True)
     r = Repo(path, today)
     r.git("init", "-q", "-b", "main")

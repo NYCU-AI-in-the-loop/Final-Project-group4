@@ -230,12 +230,13 @@ def _who(t):
     return f"{_md(t.owner)}'s {_md(t.id)}, due {t.end:%m/%d}"
 
 
-def _step_lines(task_steps, status):
+def _step_lines(task_steps, status, started=False):
     """The steps as short markdown lines, the first one in words a person can act on at once."""
     if not task_steps:
         return []
     if not any(s.blockers or s.before for s in task_steps):
-        return ["**Next:** nobody else plans to change these files. Start any time."]
+        return ["**Next:** nobody else plans to change these files. "
+                + ("Carry on." if started else "Start any time.")]
 
     def started(blockers):      # a blocker's branch to build on instead of waiting
         return next((t.branch for t in blockers if t.branch and status.get(t.id) == "in progress"), "")
@@ -278,7 +279,7 @@ def _headline(tasks, status, me, today):
     if not mine:
         return
     t = mine[0]
-    first = _step_lines(_task_steps(t, tasks, status, today), status)[0]
+    first = _step_lines(_task_steps(t, tasks, status, today), status, status[t.id] == "in progress")[0]
     more = f" · and {len(mine) - 1} more of yours on the graph" if len(mine) > 1 else ""
     st.info(f"**{_md(t.id)} {_md(t.title)}** ({status[t.id]}) — {first.removeprefix('**Next:** ')}{more}")
 
@@ -305,7 +306,9 @@ def _predict_files(repo, base, prs, me, title):
             report = analyze(repo, title, me=me, base=base, prs=prs, provider=provider, model=model)
     except (OffTopic, ValueError, RuntimeError) as e:
         # Remembered for this title, so it is not asked again on every rerun.
+        # The files box is emptied too: files left from the last task would look edited by hand.
         st.session_state["plan_prediction"] = {"title": title, "error": str(e), "files": ""}
+        st.session_state["plan_files"] = ""
         return
     files = "\n".join(r.path for r in report.rows if r.kind == "predicted")
     st.session_state["plan_files"] = files
@@ -438,11 +441,14 @@ def _is_demo(repo):
 
 def _save(repo, base, drafts, me):
     try:
-        plan.append(repo, base, drafts, me or "demo")
+        saved = plan.append(repo, base, drafts, me or "demo")
     except RuntimeError as e:
         st.session_state["plan_save_error"] = str(e)
         return
     st.session_state["plan_drafts"] = []
+    moved = [f"{d.id} as {t.id}" for d, t in zip(drafts, saved) if d.id != t.id]
+    if moved:      # someone saved the same id first
+        st.toast(f"Saved {', '.join(moved)}: someone else saved a task with the same id first.")
 
 
 def _drafts(drafts, repo, base, me):
@@ -516,7 +522,8 @@ def _roles(rows, status, me, focus):
 def show(repo, base, prs, me="", issues=()):
     st.subheader("Team plan")
     st.caption(f"Branches from git and tasks from {plan.PLAN_FILE} on `{base}`. "
-               "The page updates itself when someone starts or merges a branch.")
+               "For a local repository the page updates itself when someone starts or merges a branch; "
+               "a GitHub URL is fetched again every 10 minutes.")
     today = _today()
     loaded = plan.read(repo, base)
     if loaded is None:
@@ -536,7 +543,8 @@ def show(repo, base, prs, me="", issues=()):
     # Drafts belong to one repository and base: switching either starts with none.
     if st.session_state.get("plan_drafts_for") != (repo, base):
         st.session_state["plan_drafts_for"], st.session_state["plan_drafts"] = (repo, base), []
-    drafts = st.session_state["plan_drafts"]
+    # Someone else may have saved a task with a draft's id since it was added.
+    drafts = st.session_state["plan_drafts"] = plan.renumber(st.session_state["plan_drafts"], tasks)
     tasks = tasks + drafts
     status = {**status, **{t.id: "draft" for t in drafts}}
     notes = plan.notes(tasks, status, today)

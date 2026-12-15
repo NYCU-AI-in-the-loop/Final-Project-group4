@@ -16,7 +16,7 @@ Only Owner, Start and End are required; other lines in a section are free text a
 """
 import re
 import subprocess
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
 
@@ -43,7 +43,9 @@ class Task:
 
 
 def _items(value):
-    return [v.strip(" `") for v in re.split(r"[,\s]+", value) if v.strip(" `")]
+    """`a b.md`, `c.py` -> ["a b.md", "c.py"]: backticks keep a name with spaces whole."""
+    quoted = re.findall(r"`([^`]+)`", value)
+    return quoted if quoted else [v.strip("`") for v in re.split(r"[,\s]+", value) if v.strip("`")]
 
 
 def _sections(text):
@@ -116,6 +118,24 @@ def entry(task):
 def next_id(tasks):
     numbers = [int(t.id[1:]) for t in tasks if re.fullmatch(r"T\d+", t.id)]
     return f"T{max(numbers, default=0) + 1}"
+
+
+def renumber(drafts, tasks):
+    """`drafts`, numbered again after `tasks` when one of their ids is already used there.
+
+    Two people can add a task at the same time and both get the next id. The drafts keep their
+    order, After follows them to their new ids, and a branch named after the old id gets the new one.
+    """
+    if not {d.id for d in drafts} & {t.id for t in tasks}:
+        return drafts
+    first = int(next_id(tasks)[1:])
+    moved = {d.id: f"T{first + k}" for k, d in enumerate(drafts)}
+    result = []
+    for d in drafts:
+        new = moved.get(d.id, d.id)
+        branch = branch_name(new, d.title) if new != d.id and d.branch == branch_name(d.id, d.title) else d.branch
+        result.append(replace(d, id=new, branch=branch, after=[moved.get(a, a) for a in d.after]))
+    return result
 
 
 def branch_name(task_id, title):
@@ -274,12 +294,18 @@ def notes(tasks, status, today):
 
 
 def append(repo, base, tasks, author):
-    """Commit `tasks` at the end of PLAN.md on `base`, which must be checked out (the demo repository)."""
+    """Commit `tasks` at the end of PLAN.md on `base`, which must be checked out (the demo repository).
+
+    Returns the tasks as saved: an id someone else saved in the meantime moves to the next free one.
+    """
     if git(repo, "symbolic-ref", "--short", "HEAD").strip() != base:
         raise RuntimeError(f"{base} is not checked out in {repo}")
-    old = git(repo, "show", f"{base}:{PLAN_FILE}") if read(repo, base) is not None else "# Plan\n"
+    loaded = read(repo, base)
+    tasks = renumber(tasks, loaded[0] if loaded else [])
+    old = git(repo, "show", f"{base}:{PLAN_FILE}") if loaded is not None else "# Plan\n"
     text = old.rstrip("\n") + "\n\n" + "\n\n".join(entry(t) for t in tasks) + "\n"
     (Path(repo) / PLAN_FILE).write_text(text, encoding="utf-8")
     who = ["-c", f"user.name={author}", "-c", f"user.email={author}@users.noreply.github.com"]
     git(repo, "add", PLAN_FILE)
     git(repo, *who, "commit", "-q", "-m", f"Plan {', '.join(t.id for t in tasks)}", "--", PLAN_FILE)
+    return tasks
