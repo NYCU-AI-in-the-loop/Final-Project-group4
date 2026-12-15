@@ -616,3 +616,40 @@ def test_ui_also_me_can_be_picked_on_the_plan_view(monkeypatch, shop, no_ai):
     app.segmented_control[0].set_value('Analysis').run()          # both views share the picks
     app.segmented_control[0].set_value('Plan').run()
     assert not app.exception and 'Carry on' in app.info[0].value
+
+
+def test_tasks_on_one_branch_do_not_wait_for_each_other():
+    from impactmap.repo_scan import Branch
+    tasks = [Task("T1", "a", "bob", TODAY, TODAY, branch="x", files=["a.py"]),
+             Task("T2", "b", "bob", TODAY, TODAY, branch="x", files=["b.py"])]
+    status = {"T1": "in progress", "T2": "in progress"}
+    tasks, _ = plan.match_branches(tasks, status, [(Branch("x", "bob", ["a.py", "b.py", "c.py"]), [TODAY])])
+    assert [t.off_plan for t in tasks] == [["c.py"], ["c.py"]]
+    assert [s.blockers for s in plan.steps(tasks[0].all_files, tasks, status, TODAY, skip="T1", started=True)] == [[]]
+
+
+def test_a_renamed_file_counts_under_its_old_name_too(shop):
+    from impactmap.repo_scan import in_flight_branches
+    run(shop, 'checkout', '-q', '-b', 'zoe/rename')
+    run(shop, 'mv', 'shop/catalog.py', 'shop/books.py')
+    run(shop, 'commit', '-qm', 'rename')
+    run(shop, 'checkout', '-q', 'main')
+    files = next(b.files for b in in_flight_branches(shop, 'main') if b.name == 'zoe/rename')
+    assert sorted(files) == ['shop/books.py', 'shop/catalog.py']
+
+
+def test_only_the_first_unplanned_branches_are_named():
+    from impactmap import planning_page
+    talk = [(plan.Unplanned(f"fix/{n}", f"fix/{n}", f"dev{n}", "", ["a.py"], [TODAY]), ["a.py"]) for n in range(4)]
+    text = planning_page._check_first(talk)
+    assert "dev1" in text and "dev2" not in text and "2 more branches outside the plan also change these files" in text
+
+
+def test_ui_two_tasks_that_both_changed_a_file_are_not_told_to_wait_for_each_other(shop, no_ai):
+    _edit(shop, 'feat/3-search-filters', 'README.md', 'bob', new=False)
+    assert 'Carry on' in _open(shop, 'bob').info[0].value               # only bob changed it so far
+    _edit(shop, 'feat/2-coupon-codes', 'README.md', 'alice', new=False)
+    for me, other, theirs in (('bob', 'alice', 'T2'), ('alice', 'bob', 'T3')):
+        headline = _open(shop, me).info[0].value
+        assert f"Agree with {other} who merges first: `README.md` is already changed on your branch and on {theirs}'s." in headline
+        assert 'wait for' not in headline

@@ -269,9 +269,13 @@ def match_branches(tasks, status, in_flight, prs=()):
         else:
             others.append(Unplanned(name, pr["title"] if pr else name, pr["login"] if pr else b.author,
                                     "" if pr else b.email, b.files, sorted(days)))
-    tasks = [replace(t, changed=changed[t.branch]) if t.branch in changed and status.get(t.id) != "done" else t
-             for t in tasks]
-    return tasks, others
+
+    def changed_by(t):       # tasks can share a branch: a file another one plans there is not this one's
+        theirs = {f for o in tasks if o.id != t.id and o.branch == t.branch for f in o.files}
+        return [f for f in changed[t.branch] if f in t.files or f not in theirs]
+
+    return [replace(t, changed=changed_by(t)) if t.branch in changed and status.get(t.id) != "done" else t
+            for t in tasks], others
 
 
 def overlaps(tasks, status, files):
@@ -291,6 +295,7 @@ class Step:
     blockers: list
     ready: date                                     # the latest End among the blockers, or today
     before: list = field(default_factory=list)      # tasks that start on these files later: go first
+    both: list = field(default_factory=list)        # [(task, file)]: both branches already changed it, nobody waits
 
 
 def steps(files, tasks, status, today, skip="", started=False):
@@ -298,14 +303,21 @@ def steps(files, tasks, status, today, skip="", started=False):
 
     A file waits for the unfinished tasks that list it or already changed it, except tasks that have
     not started and either start later or come after this one (`started`: this task is already in progress): those go in
-    `before`, finish the file before they begin. Files waiting for the same tasks form one step.
+    `before`, finish the file before they begin. A file that this task and another one already changed
+    goes in `both`: they agree who merges first. Files waiting for the same tasks form one step.
     Free steps come first, then by the day their blockers are due.
     """
+    own = next((t for t in tasks if t.id == skip), None)
+    own_branch = own.branch if own else ""
     found = {}
     for f in files:
-        blockers, before = [], []
+        blockers, before, both = [], [], []
         for t in tasks:
-            if t.id == skip or f not in t.all_files or status.get(t.id) == "done":
+            if t.id == skip or f not in t.all_files or status.get(t.id) == "done" or (
+                    own_branch and t.branch == own_branch):        # one branch cannot wait for itself
+                continue
+            if own and f in own.changed and f in t.changed:         # waiting would hold up both sides
+                both.append((t, f))
                 continue
             later = status.get(t.id) in ("not started", "waiting", "draft") and (started or t.start > today)
             (before if later else blockers).append(t)
@@ -313,6 +325,7 @@ def steps(files, tasks, status, today, skip="", started=False):
         if key not in found:
             found[key] = Step([], blockers, max([today] + [t.end for t in blockers]))
         found[key].files.append(f)
+        found[key].both += both
         found[key].before += [t for t in before if t not in found[key].before]
     return sorted(found.values(), key=lambda s: (bool(s.blockers), s.ready))
 

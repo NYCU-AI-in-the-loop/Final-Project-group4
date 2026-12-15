@@ -328,6 +328,7 @@ Checked: 49 tests pass; headless AppTest in mock mode: submitting the form rende
 
 1. "這幾個問題存在嗎?哪一些比較重要?" (a teammate's list of gaps between Plan and Analysis) → AI reproduced them on the demo repository; the worst: Plan called files free while someone was changing them on a branch missing from PLAN.md or outside their plan.
 2. "先處理比較嚴重的1、2。過程中有任何問題或疑問都先和我確認" → AI asked four questions before coding. I chose: only these two gaps in this PR; "check with them first" instead of waiting; mark files as outside the plan; "Also me" on the Plan view too.
+3. "再檢查一下這次新增的功能有沒有什麼問題" → AI found four more cases: two tasks sharing a branch waited for each other, a renamed file was missed under its old name, many branches made a very long message, and two people who changed the same file were each told to wait for the other. For the last one I chose "agree who merges first".
 
 **Kept / changed:** planned and real files are combined (the list suggested real diffs; those miss work not started yet). AI also made `in_flight_branches()` skip branches with their own history (e.g. `gh-pages`), which made it fail.
-**Checked:** 145 tests pass (9 new). In the browser with real Haiku: a branch missing from PLAN.md showed up on bob's open page by itself.
+**Checked:** 149 tests pass (13 new). In the browser with real Haiku: a branch missing from PLAN.md showed up on bob's open page by itself.

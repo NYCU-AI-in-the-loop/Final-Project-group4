@@ -39,6 +39,7 @@ HALO_SECONDS = 12                     # how long a fresh merge or branch stays h
 DEMO_MARKER = "impactmap-demo"        # in .git of a repository made by demo/make_demo_repo.py
 REFRESH_SECONDS = 3
 UNPLANNED = "not in the plan"         # status of a branch no unfinished task names
+MAX_CHECK_FIRST = 2                   # branches named in "Check with ... first"; the rest are counted
 MAX_UNPLANNED = 8                     # branches not in PLAN.md drawn at most; colliding ones come first
 EXAMPLE = Task("T1", "Planning page", "octocat", date(2026, 12, 13), date(2026, 12, 15),
                branch="t1-planning-page", files=["src/app.py"])
@@ -266,9 +267,22 @@ def _colliding(others, files):
 
 def _check_first(talk):
     """"Check with zoe first: ..." for work that is not in the plan, so it has no date to wait for."""
-    return " ".join(f"Check with {_md(o.owner)} first: {', '.join(_code(f) for f in files)} "
+    more = len(talk) - MAX_CHECK_FIRST
+    rest = [f"{more} more branch{'' if more == 1 else 'es'} outside the plan also change{'s' if more == 1 else ''} "
+            "these files (see the graph)."] if more > 0 else []
+    return " ".join([f"Check with {_md(o.owner)} first: {', '.join(_code(f) for f in files)} "
                     f"{'is' if len(files) == 1 else 'are'} already changed on {_code(o.branch)}, "
-                    f"which is not in {plan.PLAN_FILE}." for o, files in talk)
+                    f"which is not in {plan.PLAN_FILE}." for o, files in talk[:MAX_CHECK_FIRST]] + rest)
+
+
+def _merge_order(task_steps):
+    """"Agree with alice who merges first: ..." for files that both branches already changed."""
+    found = {}
+    for t, f in (pair for s in task_steps for pair in s.both):
+        found.setdefault(t.id, (t, []))[1].append(f)
+    return " ".join(f"Agree with {_md(t.owner)} who merges first: {', '.join(_code(f) for f in files)} "
+                    f"{'is' if len(files) == 1 else 'are'} already changed on your branch and on {_md(t.id)}'s."
+                    for t, files in found.values())
 
 
 def _step_lines(task_steps, status, started=False, talk=()):
@@ -279,9 +293,10 @@ def _step_lines(task_steps, status, started=False, talk=()):
     """
     if not task_steps:
         return []
-    contested = {f for _, files in talk for f in files}
+    contested = {f for _, files in talk for f in files} | {f for s in task_steps for _, f in s.both}
+    agree = _merge_order(task_steps)
     planned = any(s.blockers or s.before for s in task_steps)
-    if not planned and not talk:
+    if not planned and not talk and not agree:
         return ["**Next:** nobody else plans to change these files. "
                 + ("Carry on." if started else "Start any time.")]
 
@@ -300,6 +315,8 @@ def _step_lines(task_steps, status, started=False, talk=()):
         free = [f for f in first.files if f not in contested]
         go = "carry on" if started_already else "start now"
         lines = [f"**Next:** {go} with {', '.join(_code(f) for f in free)}." if free else "**Next:**"]
+    if agree:
+        lines[0] += " " + agree
     if talk:
         lines[0] += " " + _check_first(talk)
     if not planned:
