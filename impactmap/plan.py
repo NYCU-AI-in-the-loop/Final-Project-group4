@@ -40,6 +40,32 @@ class Task:
     after: list = field(default_factory=list)
     files: list = field(default_factory=list)
     issue: int = 0
+    changed: list = field(default_factory=list)     # files its branch really changes: from git, never in PLAN.md
+
+    @property
+    def off_plan(self):
+        """Files its branch changes although PLAN.md does not list them."""
+        return [f for f in self.changed if f not in self.files]
+
+    @property
+    def all_files(self):
+        """What it plans to change and what it already changed: either can collide with other work."""
+        return self.files + self.off_plan
+
+
+@dataclass
+class Unplanned:
+    """A branch or open pull request that no unfinished task in PLAN.md names."""
+    branch: str
+    title: str               # the pull request's title, else the branch name
+    owner: str               # GitHub login for a pull request, else the last commit's author name
+    email: str               # that author's email ("" for a pull request)
+    files: list
+    days: list               # days of its commits, oldest first
+
+    @property
+    def id(self):
+        return f"branch:{self.branch}"
 
 
 def _items(value):
@@ -222,11 +248,37 @@ def history(repo, base, tasks, prs=()):
     return tracks
 
 
+def match_branches(tasks, status, in_flight, prs=()):
+    """(tasks with `changed` filled in from their branches, [Unplanned] for the branches left over).
+
+    `in_flight`: [(repo_scan.Branch, commit days)]. A finished task does not take a branch: if its
+    branch got new commits after the merge, that is work the plan does not show.
+    """
+    pr_of = {f"pr/{p['number']}": p for p in prs}
+    heads = {p["branch"] for p in prs}
+    named = {t.branch for t in tasks if t.branch and status.get(t.id) != "done"}
+    changed, others = {}, []
+    for b, days in in_flight:
+        pr = pr_of.get(b.name)
+        # A PR from this repository is also fetched as origin/<head>; keep only the PR.
+        if not pr and b.name.startswith("origin/") and b.name.split("/", 1)[1] in heads:
+            continue
+        name = pr["branch"] if pr else b.name.removeprefix("origin/")
+        if name in named:
+            changed.setdefault(name, []).extend(f for f in b.files if f not in changed.get(name, []))
+        else:
+            others.append(Unplanned(name, pr["title"] if pr else name, pr["login"] if pr else b.author,
+                                    "" if pr else b.email, b.files, sorted(days)))
+    tasks = [replace(t, changed=changed[t.branch]) if t.branch in changed and status.get(t.id) != "done" else t
+             for t in tasks]
+    return tasks, others
+
+
 def overlaps(tasks, status, files):
     """[(task, files it shares with `files`)] for tasks not done yet, in plan order."""
     found = []
     for t in tasks:
-        shared = [f for f in files if f in t.files]
+        shared = [f for f in files if f in t.all_files]
         if shared and status.get(t.id) != "done":
             found.append((t, shared))
     return found
@@ -244,8 +296,8 @@ class Step:
 def steps(files, tasks, status, today, skip="", started=False):
     """Split a task's files into steps by what each one waits for; recomputed from git on every view.
 
-    A file waits for the unfinished tasks that list it, except tasks that have not started and either
-    start later or come after this one (`started`: this task is already in progress): those go in
+    A file waits for the unfinished tasks that list it or already changed it, except tasks that have
+    not started and either start later or come after this one (`started`: this task is already in progress): those go in
     `before`, finish the file before they begin. Files waiting for the same tasks form one step.
     Free steps come first, then by the day their blockers are due.
     """
@@ -253,7 +305,7 @@ def steps(files, tasks, status, today, skip="", started=False):
     for f in files:
         blockers, before = [], []
         for t in tasks:
-            if t.id == skip or f not in t.files or status.get(t.id) == "done":
+            if t.id == skip or f not in t.all_files or status.get(t.id) == "done":
                 continue
             later = status.get(t.id) in ("not started", "waiting", "draft") and (started or t.start > today)
             (before if later else blockers).append(t)
@@ -279,7 +331,8 @@ def schedule(task_steps, today):
 
 
 def notes(tasks, status, today):
-    """{task id: note} for tasks running late or started before a task they are After."""
+    """{task id: note} for tasks running late, started before a task they are After, or changing
+    files their plan does not list."""
     found = {}
     for t in tasks:
         if status.get(t.id) == "draft":
@@ -290,6 +343,10 @@ def notes(tasks, status, today):
             early = [a for a in t.after if status.get(a) != "done"]
             if early:
                 found[t.id] = f"started before {', '.join(early)} is done"
+        if status.get(t.id) != "done" and t.off_plan:
+            n = len(t.off_plan)
+            extra = f"changes {n} file{'' if n == 1 else 's'} not in its plan"
+            found[t.id] = f"{found[t.id]} · {extra}" if t.id in found else extra
     return found
 
 

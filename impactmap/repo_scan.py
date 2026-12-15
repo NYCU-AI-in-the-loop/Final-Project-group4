@@ -121,7 +121,9 @@ def in_flight_branches(repo, base):
         seen.add(key)
         merged = subprocess.run(["git", "-C", str(repo), "merge-base", "--is-ancestor", short, base],
                                 capture_output=True).returncode == 0
-        if merged:
+        # A branch with its own history (e.g. gh-pages) has nothing to compare with and never merges here.
+        if merged or subprocess.run(["git", "-C", str(repo), "merge-base", base, short],
+                                    capture_output=True).returncode == 1:
             continue
         files = git(repo, "diff", "--name-only", f"{base}...{short}").splitlines()
         if files:

@@ -20,7 +20,7 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
-from impactmap import mock, plan
+from impactmap import identity, mock, plan, repo_scan
 from impactmap.analyze import analyze
 from impactmap.plan import Task
 from impactmap.predictor import KEY_NAMES, OffTopic, resolve_model
@@ -38,6 +38,8 @@ DAYS_BEFORE, DAYS_AFTER = 7, 10      # the window shown around today
 HALO_SECONDS = 12                     # how long a fresh merge or branch stays highlighted
 DEMO_MARKER = "impactmap-demo"        # in .git of a repository made by demo/make_demo_repo.py
 REFRESH_SECONDS = 3
+UNPLANNED = "not in the plan"         # status of a branch no unfinished task names
+MAX_UNPLANNED = 8                     # branches not in PLAN.md drawn at most; colliding ones come first
 EXAMPLE = Task("T1", "Planning page", "octocat", date(2026, 12, 13), date(2026, 12, 15),
                branch="t1-planning-page", files=["src/app.py"])
 
@@ -54,6 +56,10 @@ def _md(text):
 
 def _code(path):
     return f"`{str(path).replace('`', '')}`"
+
+
+def _short(title, n=40):
+    return title if len(title) <= n else title[:n - 1] + "…"
 
 
 def _name(path):
@@ -88,9 +94,10 @@ def graph(rows, status, tracks, today, roles, shared=(), waits=(), recent=None, 
         y, s, role, track = ys[t.id], status[t.id], roles[t.id], tracks.get(t.id)
         planned_merge = t.end + timedelta(days=1)          # End is the last working day
         first = min(track.commits) if track and track.commits else t.start
-        tip = (f"{t.id} {t.title} · {t.owner} · plan {t.start:%m/%d}–{t.end:%m/%d} · {s}"
-               + (f" · {notes[t.id]}" if t.id in notes else "")
-               + (" · " + ", ".join(_name(f) for f in t.files) if t.files else ""))
+        about = (f"{t.title} · {t.owner}" if s == UNPLANNED else
+                 f"{t.id} {t.title} · {t.owner} · plan {t.start:%m/%d}–{t.end:%m/%d} · {s}")
+        tip = (about + (f" · {notes[t.id]}" if t.id in notes else "")
+               + (" · " + ", ".join(_name(f) for f in t.all_files) if t.all_files else ""))
 
         def line(a, b, ya, yb, dash):
             lines.append(dict(x=at(a), x2=at(b), y=ya, y2=yb, role=role, dash=dash, tip=tip))
@@ -120,6 +127,9 @@ def graph(rows, status, tracks, today, roles, shared=(), waits=(), recent=None, 
             line(first, max(first, merged - SLANT), y, y, False)
             join(merged, False)
             dots.append(dict(x=at(merged), y=0, role=role, kind="merge", tip=tip))
+        elif s == UNPLANNED:                               # what git shows; nobody planned its merge
+            fork(first, False)
+            line(first, today, y, y, False)
         elif s == "in progress":
             fork(first, False)
             line(first, today, y, y, False)
@@ -138,7 +148,8 @@ def graph(rows, status, tracks, today, roles, shared=(), waits=(), recent=None, 
         who = {"you": "you"}.get(role, t.owner) + {"draft": " · draft"}.get(s, "")
         if t.id in notes:
             who += f" · {notes[t.id]}"
-        labels.append(dict(x=at(max(first, pd.Timestamp(start))), y=y, text=f"{t.id}  {t.title}", who=who,
+        labels.append(dict(x=at(max(first, pd.Timestamp(start))), y=y, who=who,
+                           text=_short(t.title) if s == UNPLANNED else f"{t.id}  {t.title}",
                            strong=role != "other"))
     after = {}
     for blocker, waiting, files in waits:
@@ -148,7 +159,12 @@ def graph(rows, status, tracks, today, roles, shared=(), waits=(), recent=None, 
         after.setdefault(waiting.id, (waiting, []))[1].append(
             f"after {blocker.id}: " + ", ".join(_name(f) for f in files))
     marks = [dict(x=at(t.end + timedelta(days=1)), y=ys[t.id], text=" · ".join(parts)) for t, parts in after.values()]
-    shares = [dict(x=at(t.end + timedelta(days=1)), y=ys[t.id], text=f"changes {', '.join(_name(f) for f in files)} too")
+    def row_end(t):     # a branch that is not in the plan ends today, under its own name: start after the name
+        if status[t.id] == UNPLANNED:
+            return pd.Timestamp(t.end) + pd.Timedelta(days=0.5 + 0.12 * len(_short(t.title)))
+        return t.end + timedelta(days=1)
+
+    shares = [dict(x=at(row_end(t)), y=ys[t.id], text=f"changes {', '.join(_name(f) for f in files)} too")
               for t, files in shared]
 
     scale = alt.Scale(domain=[*ROLES, "wait"], range=[*ROLES.values(), INK2])
@@ -217,11 +233,16 @@ LEGEND = ('<div style="font-size:13px;color:#666;display:flex;flex-wrap:wrap;gap
           '<span>○ planned merge</span><span>⋮ waits for</span></div>')
 
 
-def _task_table(tasks, status, notes):
+def _task_table(tasks, others, status, notes):
     with st.expander("Table"):
         st.dataframe([{"id": t.id, "task": t.title, "owner": t.owner, "start": t.start, "end": t.end,
                        "status": status[t.id], "note": notes.get(t.id, ""), "after": ", ".join(t.after),
-                       "branch": t.branch, "files": ", ".join(t.files)} for t in tasks], hide_index=True)
+                       "branch": t.branch, "files": ", ".join(t.files),
+                       "changed, not in plan": ", ".join(t.off_plan)} for t in tasks]
+                     + [{"id": "", "task": o.title, "owner": o.owner, "start": o.days[0] if o.days else None,
+                         "end": None, "status": UNPLANNED, "note": "", "after": "", "branch": o.branch,
+                         "files": "", "changed, not in plan": ", ".join(o.files)} for o in others],
+                     hide_index=True)
 
 
 # --- Steps: what a task can do now, and what waits for whom ---
@@ -230,13 +251,41 @@ def _who(t):
     return f"{_md(t.owner)}'s {_md(t.id)}, due {t.end:%m/%d}"
 
 
-def _step_lines(task_steps, status, started=False):
-    """The steps as short markdown lines, the first one in words a person can act on at once."""
+def _off_plan(step):
+    """Why a step waits for a task whose PLAN.md section does not list the file: its branch changes it."""
+    found = [(t, [f for f in step.files if f in t.off_plan]) for t in step.blockers]
+    return "; ".join(f"{', '.join(_code(f) for f in files)} {'is' if len(files) == 1 else 'are'} already changed "
+                     f"on {_md(t.id)}'s branch, not in its plan" for t, files in found if files)
+
+
+def _colliding(others, files):
+    """[(Unplanned, files it shares with `files`)]"""
+    found = [(o, [f for f in files if f in o.files]) for o in others]
+    return [(o, shared) for o, shared in found if shared]
+
+
+def _check_first(talk):
+    """"Check with zoe first: ..." for work that is not in the plan, so it has no date to wait for."""
+    return " ".join(f"Check with {_md(o.owner)} first: {', '.join(_code(f) for f in files)} "
+                    f"{'is' if len(files) == 1 else 'are'} already changed on {_code(o.branch)}, "
+                    f"which is not in {plan.PLAN_FILE}." for o, files in talk)
+
+
+def _step_lines(task_steps, status, started=False, talk=()):
+    """The steps as short markdown lines, the first one in words a person can act on at once.
+
+    `talk`: _colliding() work that is not in the plan. Nothing waits for it, but its files are never
+    called free.
+    """
     if not task_steps:
         return []
-    if not any(s.blockers or s.before for s in task_steps):
+    contested = {f for _, files in talk for f in files}
+    planned = any(s.blockers or s.before for s in task_steps)
+    if not planned and not talk:
         return ["**Next:** nobody else plans to change these files. "
                 + ("Carry on." if started else "Start any time.")]
+
+    started_already = started
 
     def started(blockers):      # a blocker's branch to build on instead of waiting
         return next((t.branch for t in blockers if t.branch and status.get(t.id) == "in progress"), "")
@@ -245,9 +294,16 @@ def _step_lines(task_steps, status, started=False):
     if first.blockers:
         on = started(first.blockers)
         lines = [f"**Next:** wait for {' and '.join(_who(t) for t in first.blockers)}"
-                 + (f", or start now on top of {_code(on)}" if on else "") + "."]
+                 + (f", or start now on top of {_code(on)}" if on else "")
+                 + (f" ({_off_plan(first)})" if _off_plan(first) else "") + "."]
     else:
-        lines = [f"**Next:** start now with {', '.join(_code(f) for f in first.files)}."]
+        free = [f for f in first.files if f not in contested]
+        go = "carry on" if started_already else "start now"
+        lines = [f"**Next:** {go} with {', '.join(_code(f) for f in free)}." if free else "**Next:**"]
+    if talk:
+        lines[0] += " " + _check_first(talk)
+    if not planned:
+        return lines
     for n, s in enumerate(task_steps, 1):
         when = f"**After {', '.join(_md(t.id) for t in s.blockers)}**" if s.blockers else "**Now**"
         why = []
@@ -258,28 +314,33 @@ def _step_lines(task_steps, status, started=False):
         if s.before:
             why.append("before " + ", ".join(f"{_md(t.owner)}'s {_md(t.id)} starts {t.start:%m/%d}"
                                              for t in s.before))
+        if n > 1 and _off_plan(s):
+            why.append(_off_plan(s))
+        asks = [(o, [f for f in files if f in s.files]) for o, files in talk]
+        why += [f"check with {_md(o.owner)} first about {', '.join(_code(f) for f in files)}" for o, files in asks if files]
         lines.append(f"{n}. {when} · {', '.join(_code(f) for f in s.files)}"
                      + (f" — {'; '.join(why)}" if why else ""))
     return lines
 
 
 def _task_steps(t, tasks, status, today):
-    return plan.steps(t.files, tasks, status, today, skip=t.id, started=status.get(t.id) == "in progress")
+    return plan.steps(t.all_files, tasks, status, today, skip=t.id, started=status.get(t.id) == "in progress")
 
 
 def _mine(tasks, status, me):
     """My unfinished tasks with files, the one in progress first."""
-    mine = [t for t in tasks if me and t.owner.lower() == me.lower() and status[t.id] != "done" and t.files]
+    mine = [t for t in tasks if me and t.owner.lower() == me.lower() and status[t.id] != "done" and t.all_files]
     return sorted(mine, key=lambda t: (status[t.id] != "in progress", t.start))
 
 
-def _headline(tasks, status, me, today):
+def _headline(tasks, status, me, today, others):
     """One sentence at the top: what to do next on my current task."""
     mine = _mine(tasks, status, me)
     if not mine:
         return
     t = mine[0]
-    first = _step_lines(_task_steps(t, tasks, status, today), status, status[t.id] == "in progress")[0]
+    first = _step_lines(_task_steps(t, tasks, status, today), status, status[t.id] == "in progress",
+                        _colliding(others, t.all_files))[0]
     more = f" · and {len(mine) - 1} more of yours on the graph" if len(mine) > 1 else ""
     st.info(f"**{_md(t.id)} {_md(t.title)}** ({status[t.id]}) — {first.removeprefix('**Next:** ')}{more}")
 
@@ -344,7 +405,7 @@ def _add_draft(task):
     st.session_state.pop("plan_prediction", None)
 
 
-def _form(tasks, status, repo, base, prs, me, issues, today):
+def _form(tasks, status, repo, base, prs, me, issues, today, others):
     """The new-task form; returns the task as typed so far (drawn on the graph), or None.
 
     Left: only the sentence at first, then the files the AI found. Right: what that means, when to
@@ -357,7 +418,7 @@ def _form(tasks, status, repo, base, prs, me, issues, today):
     if typed is None:
         return None
     with answer:
-        return _schedule(*typed, tasks, status, me, today)
+        return _schedule(*typed, tasks, status, me, today, others)
 
 
 def _inputs(repo, base, prs, me, issues):
@@ -398,11 +459,11 @@ def _inputs(repo, base, prs, me, issues):
     return title, [f.strip(" `") for f in re.split(r"[\n,]+", files_text) if f.strip(" `")], issue
 
 
-def _schedule(title, files, issue, tasks, status, me, today):
+def _schedule(title, files, issue, tasks, status, me, today, others):
     """The steps for the typed task, its suggested dates (editable) and the add button."""
     task_steps = plan.steps(files, tasks, status, today)
     if task_steps:
-        st.info("\n".join(_step_lines(task_steps, status)))
+        st.info("\n".join(_step_lines(task_steps, status, talk=_colliding(others, files))))
     start_default, end_default, after_default = plan.schedule(task_steps, today)
     titles = {t.id: t.title for t in tasks}
     task_id = plan.next_id(tasks)
@@ -505,23 +566,42 @@ def _changes(tasks, status, key):
     return {k: kind for k, (kind, _) in recent.items()}
 
 
-def _roles(rows, status, me, focus):
+def _roles(rows, status, me, focus, mine_ids=()):
     """({task id: role}, [(task, files)] for other people's tasks that change the focus tasks' files)."""
     focus_ids = {t.id for t in focus}
-    files = {f for t in focus for f in t.files}
+    files = {f for t in focus for f in t.all_files}
     roles, shared = {}, []
     for t in rows:
-        mine = t.id in focus_ids or (me and t.owner.lower() == me.lower())
-        common = [f for f in t.files if f in files] if status[t.id] != "done" else []
+        mine = t.id in focus_ids or t.id in mine_ids or (me and t.owner.lower() == me.lower())
+        common = [f for f in t.all_files if f in files] if status[t.id] != "done" else []
         roles[t.id] = "you" if mine else ("shares" if common else "other")
         if common and not mine:
             shared.append((t, common))
     return roles, shared
 
 
-def show(repo, base, prs, me="", issues=()):
+# --- Work that is not in PLAN.md ---
+
+@st.cache_data(ttl=600, show_spinner="Reading branches...")
+def _in_flight(repo, base, heads):
+    """[(Branch, days of its commits)] for unmerged branches; `heads` is only the cache key."""
+    return [(b, [date.fromisoformat(d) for d in git(repo, "log", "--format=%cs", f"{base}..{b.name}").split()])
+            for b in repo_scan.in_flight_branches(repo, base)]
+
+
+def _unplanned_rows(others, files, today):
+    """The branches to draw, as rows for the graph: those changing `files` first, then the latest."""
+    ranked = sorted(others, key=lambda o: (bool(set(o.files) & set(files)), o.days[-1] if o.days else date.min),
+                    reverse=True)[:MAX_UNPLANNED]
+    return [Task(o.id, o.title, o.owner, o.days[0] if o.days else today, today, branch=o.branch, changed=o.files)
+            for o in ranked]
+
+
+def show(repo, base, prs, me="", issues=(), also_me=(), also_me_picker=None):
+    """`also_me`: commit emails the user picked as theirs; `also_me_picker(branches)` draws that list."""
     st.subheader("Team plan")
     st.caption(f"Branches from git and tasks from {plan.PLAN_FILE} on `{base}`. "
+               f"A branch that is not in {plan.PLAN_FILE} is drawn too. "
                "For a local repository the page updates itself when someone starts or merges a branch; "
                "a GitHub URL is fetched again every 10 minutes.")
     today = _today()
@@ -536,6 +616,13 @@ def show(repo, base, prs, me="", issues=()):
             st.warning(_md(w))
         status = plan.statuses(repo, base, tasks, prs)
     tracks = plan.history(repo, base, tasks, prs) if tasks else {}
+    try:
+        in_flight = _in_flight(repo, base, git(repo, "for-each-ref", "--format=%(refname) %(objectname)"))
+    except RuntimeError as e:
+        in_flight = []
+        st.warning(f"Could not read the branches, so only planned files are compared: {_md(e)}")
+    tasks, unplanned = plan.match_branches(tasks, status, in_flight, prs)
+    others = [o for o in unplanned if not identity.is_me(o.owner, o.email, me, also_me)]
     _watch(repo)
     recent = _changes(tasks, status, (repo, base))
     if "plan_save_error" in st.session_state:
@@ -549,10 +636,10 @@ def show(repo, base, prs, me="", issues=()):
     status = {**status, **{t.id: "draft" for t in drafts}}
     notes = plan.notes(tasks, status, today)
 
-    _headline(tasks, status, me, today)
+    _headline(tasks, status, me, today, others)
     # The graph is drawn above the form but after it runs, so the task being typed is on it.
     graph_slot = st.container()
-    typed = _form(tasks, status, repo, base, prs, me, issues, today)
+    typed = _form(tasks, status, repo, base, prs, me, issues, today, others)
     with graph_slot:
         rows = sorted(tasks, key=lambda t: (status[t.id] == "draft", min(tracks[t.id].commits, default=t.start)
                                             if t.id in tracks else t.start))
@@ -560,17 +647,28 @@ def show(repo, base, prs, me="", issues=()):
         if typed:      # the task being typed, drawn like a draft until it is added
             rows, rows_status = rows + [typed], {**status, typed.id: "draft"}
         focus = [typed] if typed else _mine(tasks, status, me)
-        waits = [(b, t, s.files) for t in focus for s in plan.steps(t.files, rows, rows_status, today, skip=t.id,
+        waits = [(b, t, s.files) for t in focus for s in plan.steps(t.all_files, rows, rows_status, today, skip=t.id,
                                                                      started=rows_status.get(t.id) == "in progress")
                  for b in s.blockers]
+        mine_ids = {o.id for o in unplanned} - {o.id for o in others}
+        extra = _unplanned_rows(unplanned, [f for t in focus for f in t.all_files], today)
+        rows_status.update({r.id: UNPLANNED for r in extra})
+        tracks = {**tracks, **{o.id: plan.Track(o.days) for o in unplanned}}
+        row_notes = {**notes, **{r.id: UNPLANNED for r in extra}}
+        rows = rows + extra
         if rows:
             st.markdown(LEGEND, unsafe_allow_html=True)
-            roles, shared = _roles(rows, rows_status, me, focus)
-            chart = graph(rows, rows_status, tracks, today, roles, shared, waits, recent, notes)
+            roles, shared = _roles(rows, rows_status, me, focus, mine_ids)
+            chart = graph(rows, rows_status, tracks, today, roles, shared, waits, recent, row_notes)
             st.altair_chart(chart, width="stretch")
+            if len(unplanned) > len(extra):
+                st.caption(f"{len(unplanned) - len(extra)} more branches not in {plan.PLAN_FILE} are only in the table.")
         else:
             st.caption("No tasks yet: the graph appears with the first one.")
-    if tasks:
-        _task_table(tasks, status, notes)
+    if tasks or unplanned:
+        _task_table(tasks, unplanned, status, notes)
+    if also_me_picker:
+        with st.expander("Also me: which commits are yours"):
+            also_me_picker([b for b, _ in in_flight])
     if drafts:
         _drafts(drafts, repo, base, me)

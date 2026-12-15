@@ -195,8 +195,44 @@ if repo_error:
     st.stop()
 st.caption(f"`{repo_input}` · {len(prs)} open PRs loaded as in-flight work" if prs else
            f"`{repo_input}` · local path: run `git fetch` there first so teammates' branches are up to date.")
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def recent_people(repo_path, days, heads):
+    """(name, email) of everyone with a recent commit, most commits first; `heads` is the cache key."""
+    counts = Counter()
+    for per_file in repo_scan.recent_authors(repo_path, days).values():
+        counts.update(per_file)
+    return [author for author, _ in counts.most_common()]
+
+
+def also_me_picker(branches):
+    """Emails the user marks as their own. Commits by their login's name or noreply email need none."""
+    heads = repo_scan.git(repo, "for-each-ref", "--format=%(refname) %(objectname)")
+    people = recent_people(repo, int(days), heads) + [(b.author, b.email) for b in branches]
+    options = identity.suggestions(people, me)
+    label = {email: f"{name} <{email}>" + (" · maybe you" if maybe else "") for name, email, maybe in options}
+    picked = [e for e in st.session_state.get("also_me", []) if e not in label]   # typed in, not in git
+    # What is in effect now: a login typed but not applied with Enter still shows the old one here.
+    st.caption(identity.describe(me, also_me, hint=False, fmt=md_code))
+    # Streamlit drops a widget's state on a run where it is not drawn (after Clear), so the picks live
+    # in "also_me", which no widget owns, and the widget starts from them each time it is drawn again.
+    if "also_me_widget" not in st.session_state:
+        st.session_state["also_me_widget"] = list(also_me)
+    st.multiselect("Also me: hide these commit emails from the warnings", list(label) + picked,
+                   key="also_me_widget",
+                   on_change=lambda: st.session_state.update(also_me=st.session_state["also_me_widget"]),
+                   format_func=lambda e: label.get(e, e), accept_new_options=True,
+                   select_all=False,    # "select all" would hide every teammate
+                   placeholder="Pick or type an email",
+                   help="Git commits record a name and an email, not a GitHub login. Commits whose author "
+                        "name is your login, or that use your GitHub noreply email, are hidden already; "
+                        "pick your other emails here. Nothing is sent anywhere.")
+
+
 if view == "Plan":
-    planning_page.show(repo, base, prs, me, issues=load_team(repo_input)[0])
+    planning_page.show(repo, base, prs, me, issues=load_team(repo_input)[0],
+                       also_me=also_me, also_me_picker=also_me_picker)
     st.stop()
 
 ISSUE_TEXT_LIMIT = 4000   # characters of an issue sent to the AI
@@ -420,43 +456,11 @@ def claim_dialog(issue, files_guess, comment_id=0):
         st.rerun()
 
 
-@st.cache_data(ttl=600, show_spinner=False)
-def recent_people(repo_path, days, heads):
-    """(name, email) of everyone with a recent commit, most commits first; `heads` is the cache key."""
-    counts = Counter()
-    for per_file in repo_scan.recent_authors(repo_path, days).values():
-        counts.update(per_file)
-    return [author for author, _ in counts.most_common()]
-
-
-def also_me_picker():
-    """Emails the user marks as their own. Commits by their login's name or noreply email need none."""
-    people = recent_people(repo, int(days), heads) + [(b.author, b.email) for b in branches]
-    options = identity.suggestions(people, me)
-    label = {email: f"{name} <{email}>" + (" · maybe you" if maybe else "") for name, email, maybe in options}
-    picked = [e for e in st.session_state.get("also_me", []) if e not in label]   # typed in, not in git
-    # What is in effect now: a login typed but not applied with Enter still shows the old one here.
-    st.caption(identity.describe(me, also_me, hint=False, fmt=md_code))
-    # Streamlit drops a widget's state on a run where it is not drawn (after Clear), so the picks live
-    # in "also_me", which no widget owns, and the widget starts from them each time it is drawn again.
-    if "also_me_widget" not in st.session_state:
-        st.session_state["also_me_widget"] = list(also_me)
-    st.multiselect("Also me: hide these commit emails from the warnings", list(label) + picked,
-                   key="also_me_widget",
-                   on_change=lambda: st.session_state.update(also_me=st.session_state["also_me_widget"]),
-                   format_func=lambda e: label.get(e, e), accept_new_options=True,
-                   select_all=False,    # "select all" would hide every teammate
-                   placeholder="Pick or type an email",
-                   help="Git commits record a name and an email, not a GitHub login. Commits whose author "
-                        "name is your login, or that use your GitHub noreply email, are hidden already; "
-                        "pick your other emails here. Nothing is sent anywhere.")
-
-
 def show_intention():
     st.divider()
     st.subheader("Your intention")
     st.text(intent["text"])
-    also_me_picker()
+    also_me_picker(branches)
     if report:
         for w in intent["warnings"] + report.warnings:
             st.warning(w)

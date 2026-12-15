@@ -319,3 +319,15 @@ Checked: 49 tests pass; headless AppTest in mock mode: submitting the form rende
 
 **Kept / changed:** PLAN.md instead of a database, the separate page, drafts before any write, and the split proposal are my calls, waiting for the team. I asked for the graph style, curves and the live update; the AI dropped drag-to-pan (a fixed 7-days-back window instead) while fixing a graph that stopped redrawing.
 **Checked:** 129 tests pass (23 new in `tests/test_plan.py`, fake model clients). Two browser windows on the demo repo (Playwright): Alice's merge showed up on Bob's graph with a toast within about 3 s. Haiku on "Pay with a saved card" gave the same 3 files on 3 runs. Not covered: GitHub URL repos are cached about 10 minutes, so they are not live.
+
+---
+
+## 2026-12-15 — Plan view compares what branches really change `new feature`
+
+**Who:** bbbguji · **Tool / model:** Claude Code, Claude Opus 5.5 (app runs: claude-haiku-5-5) · branch `feat/plan-real-work` · **Related:** PR #38; DECISIONS.md 2026-12-15
+
+1. "這幾個問題存在嗎?哪一些比較重要?" (a teammate's list of gaps between Plan and Analysis) → AI reproduced them on the demo repository; the worst: Plan called files free while someone was changing them on a branch missing from PLAN.md or outside their plan.
+2. "先處理比較嚴重的1、2。過程中有任何問題或疑問都先和我確認" → AI asked four questions before coding. I chose: only these two gaps in this PR; "check with them first" instead of waiting; mark files as outside the plan; "Also me" on the Plan view too.
+
+**Kept / changed:** planned and real files are combined (the list suggested real diffs; those miss work not started yet). AI also made `in_flight_branches()` skip branches with their own history (e.g. `gh-pages`), which made it fail.
+**Checked:** 145 tests pass (9 new). In the browser with real Haiku: a branch missing from PLAN.md showed up on bob's open page by itself.
