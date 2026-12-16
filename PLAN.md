@@ -19,6 +19,7 @@ deployment, security check.
 ## T2 — 分析完後建立通知與未來專案
 **Owner:** kiki0518
 **Start:** 2026-12-13
-**End:** 2026-12-15
+**End:** 2026-12-17
+**Files:** `app.py`, `impactmap/planning_page.py`, `impactmap/notify.py`, `.github/workflows/notify-on-merge.yml`
 
-Files not filled in yet: kiki to add them.
+Two branches: `feat/plan-from-analysis` (Plan this task button), then `feat/merge-notifications`.
