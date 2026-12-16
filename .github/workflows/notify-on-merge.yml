@@ -1,0 +1,31 @@
+# When a pull request is merged, comment on it to tell the owners of PLAN.md tasks that were
+# waiting for it (@-mentioned, so GitHub notifies them). Nothing is posted when nobody waited.
+# Logic and tests: impactmap/notify.py, tests/test_notify.py.
+name: Notify waiting teammates
+
+on:
+  pull_request:
+    types: [closed]
+
+permissions:
+  contents: read
+  issues: write          # a pull request's comments are issue comments
+  pull-requests: write
+
+jobs:
+  notify:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    steps:
+      # The base branch after the merge, with every branch: PLAN.md and the tasks' status come from git.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.ref }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Comment on the merged pull request
+        run: python -m impactmap.notify
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
