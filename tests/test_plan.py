@@ -294,6 +294,40 @@ def test_ui_a_new_task_is_predicted_by_itself_and_can_be_predicted_again(monkeyp
     assert '**Start:** 2026-12-15' in app.code[0].value and '**After:** T2' in app.code[0].value
 
 
+def test_ui_an_analysis_opens_on_the_plan_view_without_asking_the_ai_again(monkeypatch, repo):
+    import dotenv
+    from streamlit.testing.v1 import AppTest
+    from impactmap import analyze as analyze_module, github, planning_page
+    from impactmap.analyze import ImpactRow, Report
+    monkeypatch.setattr(dotenv, 'load_dotenv', lambda *a, **k: None)
+    monkeypatch.setattr(github, 'open_issues', lambda owner, name: [])
+    monkeypatch.setattr(github, 'current_login', lambda: 'hans')
+    monkeypatch.setattr(planning_page, '_today', lambda: TODAY)
+    monkeypatch.setenv('IMPACTMAP_MOCK', '1')
+    rows = [ImpactRow('app.py', 'predicted', 'r', 0.9, 'ai', [], [], []),
+            ImpactRow('README.md', 'worth checking', 'r', 0.4, 'ai', [], [], [])]
+    monkeypatch.setattr(analyze_module, 'analyze',
+                        lambda *a, **k: Report(rows, [], [], 'ai', provider='claude', model='claude-haiku-5-5'))
+    plan_calls = []
+    monkeypatch.setattr(planning_page, 'analyze', lambda *a, **k: plan_calls.append(a))
+
+    app = AppTest.from_file('../app.py', default_timeout=30).run()
+    app.text_input[0].input(str(repo)).run()
+    app.text_area[0].input('  Email a receipt\nafter payment')
+    next(b for b in app.button if b.label == 'Analyze').click().run()
+    assert not app.exception
+    next(b for b in app.button if b.label == 'Plan this task').click().run()
+    assert not app.exception
+    assert app.segmented_control[0].value == 'Plan'
+    assert next(t for t in app.text_input if t.label == 'Task').value == 'Email a receipt'
+    assert next(t for t in app.text_area if t.label.startswith('Files')).value == 'app.py'   # not "worth checking"
+    assert any('1 file predicted on the Analysis view by ai, claude claude-haiku-5-5' in c.value for c in app.caption)
+    assert "wait for kiki's T2" in app.info[0].value    # the plan's steps use the files at once
+    assert not plan_calls                                # the Analysis view's answer, not a new one
+    next(b for b in app.button if b.label == 'Add to plan as a draft').click().run()
+    assert '## T4 — Email a receipt' in app.code[0].value and '`app.py`' in app.code[0].value
+
+
 def _plan_view(repo, issues, me="hans"):
     from impactmap import planning_page
     planning_page.show(repo, "main", [], me, issues=issues)
