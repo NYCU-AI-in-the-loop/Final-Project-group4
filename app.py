@@ -456,6 +456,22 @@ def claim_dialog(issue, files_guess, comment_id=0):
         st.rerun()
 
 
+def planned_files_source():
+    """Where my files came from, for the Plan view's caption "N files ..."."""
+    if report:
+        return (f"predicted on the Analysis view by {report.source}"
+                + (f", {report.provider} {report.model}" if report.provider else ""))
+    if mine.kind != "draft":
+        return "from your branch" if mine.commits else f"from your claim on #{mine.issue}"
+    return f"from other people's work on #{mine.issue}"
+
+
+def plan_on_plan_view(title, files, issue, source):
+    """Switch to the Plan view with this task in its form (runs before the page is drawn again)."""
+    planning_page.prefill(title, files, issue, source)
+    st.session_state["view"] = "Plan"
+
+
 def show_intention():
     st.divider()
     st.subheader("Your intention")
@@ -500,7 +516,12 @@ def show_intention():
         st.markdown("\n".join(f"- `{f}`" for f in my_files))
 
     issue = next((i for i in issues if i["number"] == intent["issue"]), None)
-    claim_col, clear_col = st.columns([1, 1], width=360)
+    claim_col, plan_col, clear_col = st.columns(3, width=540)
+    if my_files:
+        plan_col.button("Plan this task", on_click=plan_on_plan_view,
+                        args=(mine.title, my_files, intent["issue"], planned_files_source()),
+                        help="Opens the Plan view with this task and its files filled in, to pick dates "
+                             "and add it to the plan. Nothing is saved yet.")
     # Claiming is offered only while nobody else has the issue and I have not started a branch;
     # my existing claim comment is edited in place, never posted twice.
     if issue and not others_on(issue["number"]) and mine.kind in ("draft", "planned") \

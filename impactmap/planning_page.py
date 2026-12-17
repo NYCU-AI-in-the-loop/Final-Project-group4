@@ -395,6 +395,19 @@ def _predict_files(repo, base, prs, me, title):
                                            "count": len(files.split()), "warnings": report.warnings}
 
 
+def prefill(title, files, issue=0, source=""):
+    """Start the new-task form with a task analyzed elsewhere (the Analysis view).
+
+    The files count as this title's prediction, so the form does not ask the AI again. `source`
+    finishes the caption "N files ...", e.g. "predicted on the Analysis view by ai".
+    Call it from a button's on_click, before the form's widgets are drawn.
+    """
+    title, files_text = title.strip(), "\n".join(files)
+    st.session_state.update(plan_title=title, plan_files=files_text, plan_issue=issue, plan_example=None)
+    st.session_state["plan_prediction"] = {"title": title, "source": source, "files": files_text,
+                                           "count": len(files), "warnings": []}
+
+
 def _copy_issue_title(titles):
     """Picking an issue puts its title in the task box (still editable)."""
     number = st.session_state["plan_issue"]
@@ -468,7 +481,8 @@ def _inputs(repo, base, prs, me, issues):
             st.error(predicted["error"])
         else:
             n = predicted["count"]
-            st.caption(f"{n} file{'' if n == 1 else 's'} predicted by {predicted['by']}. Edit them if they are wrong.")
+            source = predicted.get("source") or f"predicted by {predicted['by']}"
+            st.caption(f"{n} file{'' if n == 1 else 's'} {source}. Edit them if they are wrong.")
             for w in predicted["warnings"]:
                 st.warning(_md(w))
     files_text = st.text_area("Files it will change, one per line", key="plan_files", height=100,

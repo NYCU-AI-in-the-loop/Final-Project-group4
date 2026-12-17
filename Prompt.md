@@ -332,3 +332,16 @@ Checked: 49 tests pass; headless AppTest in mock mode: submitting the form rende
 
 **Kept / changed:** planned and real files are combined (the list suggested real diffs; those miss work not started yet). AI also made `in_flight_branches()` skip branches with their own history (e.g. `gh-pages`), which made it fail.
 **Checked:** 149 tests pass (13 new). In the browser with real Haiku: a branch missing from PLAN.md showed up on bob's open page by itself.
+
+---
+
+## 2026-12-15 — "Plan this task" opens the Plan view with the analyzed task `new feature`
+
+**Who:** kiki0518 · **Tool / model:** Claude Code, Claude Opus 5.5 · branch `feat/plan-from-analysis` · **Related:** CP3 split (kiki: a button on the Analysis view that carries the result to the Plan view)
+
+1. "先幫我分析一下目前專案的狀況，我需要等別人才能開始嗎？" → AI found the Plan view already merged (#38, #39), so nothing to wait for, and pointed at the Plan form's session keys and the rule that a new title asks the AI again.
+2. "好，先開 branch 做排進計畫按鈕" → AI wrote a full-app test first (AppTest), then `planning_page.prefill()` and the button. The files go in as the prediction for that title, so the Plan view does not ask the AI a second time.
+3. "請說明如何在本機執行並測試此功能。" / "目前畫面上未顯示 Plan this task 按鈕，請協助確認原因。" → run steps on the demo bookshop; the button was missing because I was on the other branch.
+
+**Kept / changed:** `prefill()` lives in `planning_page.py` so the Plan form's key names stay in one file. The button only shows when files were found.
+**Checked:** 150 tests pass (1 new). Streamlit logs one "default value and Session State" warning when the view switches (log only, not on the page); left as is because it is the view widget's URL binding.
