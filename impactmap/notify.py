@@ -97,8 +97,12 @@ def body(merged, waiting):
     return "\n".join(lines)
 
 
-def message(repo, base, branch, merge_sha="", today=None):
-    """The comment for merging `branch` into `base`, or "" when no task waited for it."""
+def message(repo, base, branch, merge_sha="", today=None, merged_by=""):
+    """The comment for merging `branch` into `base`, or "" when no task waited for it.
+
+    `merged_by`: the login of whoever merged; their own waiting tasks are left out, as are the
+    merged task's owner's: both know the work is merged.
+    """
     loaded = plan.read(repo, base)
     if loaded is None:
         return ""
@@ -113,9 +117,9 @@ def message(repo, base, branch, merge_sha="", today=None):
         changed = git(repo, "diff", "--name-only", "--no-renames", f"{merge_sha}^1", merge_sha).splitlines()
         tasks = [replace(t, changed=changed) if t.id in merged_ids else t for t in tasks]
     merged = [t for t in tasks if t.id in merged_ids]
-    mergers = {t.owner.lower() for t in merged}
+    knows = {t.owner.lower() for t in merged} | ({merged_by.lower()} if merged_by else set())
     waiting = [w for w in unblocked(tasks, status, merged_ids, today or _today())
-               if w[0].owner.lower() not in mergers]          # they know their own work is merged
+               if w[0].owner.lower() not in knows]            # they know the work is merged
     return body(merged, waiting) if waiting else ""
 
 
@@ -131,7 +135,9 @@ def main(argv=None):
     if not pr.get("merged"):
         print(f"#{pr['number']} was closed without merging: nothing to tell.")
         return 0
-    text = message(args.repo, pr["base"]["ref"], pr["head"]["ref"], pr.get("merge_commit_sha") or "", _today())
+    merged_by = (pr.get("merged_by") or {}).get("login") or ""
+    text = message(args.repo, pr["base"]["ref"], pr["head"]["ref"], pr.get("merge_commit_sha") or "", _today(),
+                   merged_by=merged_by)
     if not text:
         print(f"No task in {plan.PLAN_FILE} waited for {pr['head']['ref']}.")
         return 0

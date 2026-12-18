@@ -75,10 +75,11 @@ def test_text_from_plan_md_cannot_mention_or_format():
     assert '@everyone' not in text and '**now**' not in text and '@not' not in text
 
 
-def event_file(tmp_path, merged=True):
+def event_file(tmp_path, merged=True, merged_by='alice'):
     path = tmp_path / 'event.json'
     path.write_text(json.dumps({'pull_request': {
         'number': 2, 'merged': merged, 'merge_commit_sha': '',
+        'merged_by': {'login': merged_by} if merged else None,
         'base': {'ref': 'main'}, 'head': {'ref': 'feat/2-coupon-codes'}}}))
     return str(path)
 
@@ -117,3 +118,12 @@ def test_main_dry_run_and_closed_without_merge_post_nothing(shop, tmp_path, fake
     assert '@dave' in capsys.readouterr().out
     assert notify.main(['--repo', str(shop), '--event', event_file(tmp_path, merged=False)]) == 0
     assert not calls
+
+
+def test_the_person_who_merged_is_not_told_about_their_own_merge(shop, tmp_path, fake_github, capsys):
+    calls, _ = fake_github
+    merge(shop, 'T2')                          # dave, who waited for alice's T2, merges it himself
+    assert '@dave' not in notify.message(shop, 'main', 'feat/2-coupon-codes', today=TODAY, merged_by='Dave')
+    assert notify.main(['--repo', str(shop), '--event', event_file(tmp_path, merged_by='dave')]) == 0
+    assert not [c for c in calls if c[0] == 'POST']   # nobody else waited: no comment at all
+    assert 'No task' in capsys.readouterr().out
