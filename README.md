@@ -111,6 +111,7 @@ Never commit `.env` (already gitignored).
 |---|---|---|
 | Read open PRs, issues and claim comments of a **public** repo | Works, but only 60 requests per hour; each issue with comments costs one request, so you hit the limit quickly | 5,000 requests per hour |
 | Read a **private** repo (e.g. our team repo if it is private) | Not possible | Works |
+| Plan view fetches from GitHub again while it is open | Every 5 minutes: 2 requests each, about 24 an hour per open tab, so several tabs or using the Analysis view at the same time can hit the limit | Every minute |
 | "Your GitHub login" | Type it yourself | Filled in with the token's login |
 | **Claim #12** (post the claim comment, assign yourself) | Not possible | Needs "Issues: Read and write" |
 

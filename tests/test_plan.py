@@ -687,3 +687,61 @@ def test_ui_two_tasks_that_both_changed_a_file_are_not_told_to_wait_for_each_oth
         headline = _open(shop, me).info[0].value
         assert f"Agree with {other} who merges first: `README.md` is already changed on your branch and on {theirs}'s." in headline
         assert 'wait for' not in headline
+
+
+def test_ui_a_github_plan_view_fetches_again_and_keeps_the_last_data_when_that_fails(monkeypatch, repo, no_ai):
+    import dotenv
+    import streamlit as st
+    from streamlit.testing.v1 import AppTest
+    from impactmap import github, planning_page
+    calls = []
+
+    def prepare(url):
+        calls.append(url)
+        if calls.count(url) > 2:
+            raise RuntimeError('offline')
+        return str(repo), [], []
+
+    st.cache_data.clear()
+    monkeypatch.setattr(dotenv, 'load_dotenv', lambda *a, **k: None)
+    monkeypatch.setattr(github, 'prepare', prepare)
+    monkeypatch.setattr(github, 'open_issues', lambda owner, name: calls.append('issues') or [])
+    monkeypatch.setattr(github, 'issue_claims', lambda *a: calls.append('comments') or ({}, []))
+    monkeypatch.setattr(github, 'current_login', lambda: 'hans')
+    monkeypatch.setattr(planning_page, '_today', lambda: TODAY)
+    monkeypatch.delenv('GITHUB_TOKEN', raising=False)
+    monkeypatch.setenv('IMPACTMAP_MOCK', '1')
+    monkeypatch.setenv('IMPACTMAP_REPO', 'https://github.com/octo/shop')
+    monkeypatch.setenv('IMPACTMAP_BASE', 'main')
+    app = AppTest.from_file('../app.py', default_timeout=30)
+    app.query_params['view'] = 'Plan'
+    url = 'https://github.com/octo/shop'
+    app.run()
+    assert not app.exception and calls.count(url) == 1
+    assert any('fetches from GitHub every 5 minutes' in c.value for c in app.caption)
+    assert 'comments' not in calls            # the Plan view reads the issue list only: 2 requests a fetch
+
+    app.session_state['plan_fetched_at'] = 0          # 5 minutes have passed
+    app.run()
+    assert not app.exception and calls.count(url) == 2
+    fetched_at = app.session_state['repo_last'][3]
+    app.run()                                          # a rerun without a fetch keeps the fetch's time
+    assert app.session_state['repo_last'][3] == fetched_at
+
+    app.session_state['plan_fetched_at'] = 0          # and again, but now GitHub cannot be reached
+    app.run()
+    assert not app.exception and calls.count(url) == 3
+    assert any(f'Could not fetch from GitHub again (offline); showing what was fetched at {fetched_at:%H:%M}'
+               in w.value for w in app.warning)
+    assert list(app.dataframe[0].value['status']) == ['done', 'in progress', 'not started']   # last data kept
+    app.run()
+    assert calls.count(url) == 3                       # not tried again on every rerun
+    assert 'comments' not in calls
+
+
+def test_a_local_plan_view_never_fetches(monkeypatch, repo, no_ai):
+    from streamlit.testing.v1 import AppTest
+    app = AppTest.from_function(_plan_view, args=(str(repo), []), default_timeout=30).run()
+    assert not app.exception
+    assert any('does not fetch: run `git fetch` there' in c.value for c in app.caption)
+    assert 'plan_fetched_at' not in app.session_state
