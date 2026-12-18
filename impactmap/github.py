@@ -185,6 +185,48 @@ def link_issues(branch_names, prs, issue_numbers):
 
 
 
+def _mmdd(text):
+    return f"{text[5:7]}/{text[8:10]}"
+
+
+def closed_work(owner, name, since):
+    """PRs and issues closed since `since` ("YYYY-MM-DD"), in timeline.past_bars() form.
+
+    A PR runs from when it was opened to when it was merged or closed. An issue that a merged PR in
+    the list closes (closing keyword or branch name) is drawn only as that PR, titled with the issue.
+    Other closed issues run from when they were opened. One page of each (100) is read.
+    """
+    prs = [p for p in api(f"/repos/{owner}/{name}/pulls?state=closed&sort=updated&direction=desc&per_page=100")
+           if (p.get("closed_at") or "")[:10] >= since]
+    issues = {i["number"]: i for i in api(f"/repos/{owner}/{name}/issues?state=closed&since={since}T00:00:00Z"
+                                          f"&per_page=100")
+              if "pull_request" not in i and (i.get("closed_at") or "")[:10] >= since}
+    items, done_by_pr = [], set()
+    for p in prs:
+        merged = bool(p.get("merged_at"))
+        branch = p["head"]["ref"]
+        linked = [int(n) for n in CLOSES_RE.findall(p.get("body") or "")] + [issue_in_branch_name(branch)]
+        issue = next((n for n in linked if n in issues), None)
+        if merged and issue:
+            done_by_pr.add(issue)
+        end = (p.get("merged_at") or p["closed_at"])[:10]
+        items.append({"id": f"done:pr/{p['number']}", "kind": "merged" if merged else "closed",
+                      "title": f"#{issue} {issues[issue]['title']}" if issue else p["title"],
+                      "subtitle": f"PR #{p['number']} · " + (f"merged {_mmdd(end)}" if merged
+                                                              else f"closed {_mmdd(end)} without merging"),
+                      "people": [p["user"]["login"]], "start": p["created_at"][:10], "end": end,
+                      "url": p["html_url"], "branch": branch})
+    for number, i in issues.items():
+        if number in done_by_pr:
+            continue
+        end = i["closed_at"][:10]
+        items.append({"id": f"done:issue/{number}", "kind": "closed", "title": f"#{number} {i['title']}",
+                      "subtitle": f"issue closed {_mmdd(end)}",
+                      "people": [a["login"] for a in i.get("assignees") or []] or [i["user"]["login"]],
+                      "start": i["created_at"][:10], "end": end, "url": i["html_url"], "branch": ""})
+    return items
+
+
 class WriteError(RuntimeError):
     """A GitHub write failed; the message says what to fix."""
 

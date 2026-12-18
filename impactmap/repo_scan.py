@@ -146,6 +146,50 @@ def branch_commits(repo, base, branch):
     return fork, git(repo, "rev-list", "--first-parent", f"{base}..{branch}").split()[::-1]
 
 
+def commit_dates(repo, shas):
+    """{sha: "YYYY-MM-DD"} for the given commits, in one git call.
+
+    The author date: when the work was done. A rebase changes the committer date, not this one.
+    """
+    if not shas:
+        return {}
+    out = git(repo, "show", "-s", "--format=%H %as", *shas)
+    return dict(line.split(" ", 1) for line in out.splitlines() if " " in line)
+
+
+MERGE_PR_RE = re.compile(r"^Merge pull request #(\d+) from [^/\s]+/(\S+)")
+MERGE_BRANCH_RE = re.compile(r"^Merge (?:remote-tracking )?branch '([^']+)'")
+MAX_MERGES = 50
+
+
+def merged_work(repo, base, since):
+    """Branches merged into `base` since the date `since` ("YYYY-MM-DD"), newest first.
+
+    One item per merge commit on `base`'s first-parent line, in timeline.past_bars() form: it starts
+    on the branch's first commit (author date), ends on the merge day, and names the authors of the
+    branch's commits. Squash and rebase merges leave no merge commit, so they are not found here.
+    """
+    out = git(repo, "log", "--first-parent", "--merges", f"--since={since}T00:00:00",
+              f"-n{MAX_MERGES}", "--format=%H%x00%P%x00%cs%x00%s", base)
+    items = []
+    for line in out.splitlines():
+        sha, parents, day, subject = line.split("\0", 3)
+        parents = parents.split()
+        if len(parents) < 2:
+            continue
+        log = git(repo, "log", "--format=%as%x00%an", f"{parents[0]}..{parents[1]}").splitlines()
+        rows = [l.split("\0", 1) for l in log if "\0" in l]
+        people = list(dict.fromkeys(name for _, name in reversed(rows)))
+        pr = MERGE_PR_RE.match(subject)
+        named = MERGE_BRANCH_RE.match(subject)
+        branch = pr.group(2) if pr else named.group(1) if named else ""
+        items.append({"id": f"done:merge/{sha[:12]}", "kind": "merged", "title": branch or subject,
+                      "subtitle": (f"PR #{pr.group(1)} · " if pr else "") + f"merged {day[5:7]}/{day[8:10]}",
+                      "people": people, "start": min((d for d, _ in rows), default=day), "end": day,
+                      "url": "", "branch": branch})
+    return items
+
+
 def commit_info(repo, shas):
     """{sha: {"short", "subject", "author", "when"}} for the given commits, in one git call."""
     if not shas:
