@@ -252,6 +252,33 @@ with st.container(key="im_header"):
                 st.link_button("GitHub", "https://github.com/%s/%s" % github.parse_url(repo_input))
 
 
+# The loading screen (UI_ref L3) covers the page while a repository is first read, and goes once
+# the first view is fully drawn, so it appears all at once instead of piece by piece. Later reruns
+# redraw the page in place, without it. The slot sits right below the top bar, the same place on the
+# start page and after it, so the screen stays up without a flicker when Next reruns the page.
+loading_slot = st.empty()
+_loading = {}
+
+
+def loading(step):
+    """Show the loading screen with `step`, the git command or GitHub request running now."""
+    if repo_input and st.session_state.get("loaded") == repo_input:
+        return
+    if "step" not in _loading:
+        with loading_slot.container(key="im_loading"):
+            st.html(layout.LOADING)
+            _loading["step"] = st.empty()
+    _loading["step"].html(f'<div class="im-load-step">{escape(step)}</div>')
+
+
+def done_loading():
+    """Take the loading screen away: the page under it is drawn (or an error is about to be)."""
+    loading_slot.empty()
+    _loading.clear()
+    if repo_input:
+        st.session_state["loaded"] = repo_input
+
+
 def start_page():
     """The first screen: a repository and, optionally, a token. Nothing else is asked yet."""
     _, middle, _ = st.columns([1, 2.6, 1])
@@ -275,9 +302,13 @@ def start_page():
         middle.error("Enter a GitHub repository URL.")
         return
     github.use_token(typed)          # try it now; it is kept only if the repository opens
+    owner_name = github.parse_url(text)
+    loading(f"git clone https://github.com/{owner_name[0]}/{owner_name[1]}.git" if owner_name
+            else f"git -C {text} for-each-ref")
     try:
         load_repo(text, token_key(github.token()))
     except Exception as e:
+        done_loading()
         hint = ""
         if github.parse_url(text):
             hint = (" GitHub refused the token: check that it is valid and can read this repository."
@@ -293,9 +324,12 @@ if not repo_input:
     start_page()
     st.stop()
 
+loading("git fetch origin '+refs/pull/*/head'" if github.parse_url(repo_input)
+        else f"git -C {repo_input} for-each-ref")
 try:
     repo, prs, repo_warnings = open_repo(repo_input, token_id)
 except Exception as e:
+    done_loading()
     st.error(f"Could not open the repository `{repo_input}`: {e}. Press HOME to choose another one.")
     st.stop()
 
@@ -387,9 +421,11 @@ def also_me_picker(branches):
 if view == "Plan":
     for w in repo_warnings:          # e.g. GitHub's rate limit: open PRs are missing from the plan
         st.warning(w)
+    loading("git show HEAD:PLAN.md")
     planning_page.show(repo, base, prs, me, issues=load_issues(repo_input, token_id),
                        also_me=also_me, also_me_picker=also_me_picker,
                        fetch_every=fetch_every() if github.parse_url(repo_input) else 0)
+    done_loading()
     st.stop()
 
 ISSUE_TEXT_LIMIT = 4000   # characters of an issue sent to the AI
@@ -412,12 +448,16 @@ def load_branches(repo_path, base, heads):
 
 
 # Everyone's in-flight work, read before the form so "#12" can be looked up.
+if github.parse_url(repo_input):
+    loading("GET /repos/%s/%s/issues?state=open" % github.parse_url(repo_input))
 issues, claims, team_warnings = load_team(repo_input, token_id)
+loading(f"git log {base}..refs/remotes/origin/*")
 try:
     heads = repo_scan.git(repo, "for-each-ref", "--format=%(refname) %(objectname)")
     branches, history, main_commits, commit_info = load_branches(repo, base, heads)
     cards = diagram.cards(repo, base, prs, issues, claims, branches, history)
 except RuntimeError as e:
+    done_loading()
     st.error(f"Could not read the git history: {e}")
     st.stop()
 
@@ -934,6 +974,7 @@ if view == "Timeline":
                          {i["number"]: i["title"] for i in issues}, order=row_order)
     in_progress = len(bars)
     since = today - timedelta(days=timeline.HISTORY_DAYS)
+    loading(f"git log --merges --since={since.isoformat()} {base}")
     done_items, done_warnings = finished_work(repo_input, repo, base, since.isoformat(), token_id, heads)
     past = timeline.past_bars(done_items, today, plan_tasks(repo, base, heads))
     roles = None
@@ -952,6 +993,7 @@ if view == "Timeline":
             summary_bar([b for b in bars if b.kind not in timeline.PAST_KINDS], roles)
     board = timeline_board(key="timeline", data={"html": timeline.html(bars, today, roles, fresh)},
                            on_clicked_change=lambda: None, on_moved_change=lambda: None)
+    done_loading()               # the whole timeline is drawn: show it at once
     if board.moved:              # a card dropped in another place: it goes there (already done on screen)
         st.session_state["timeline_order"][repo_input] = timeline.move(
             bars, board.moved.get("id"), board.moved.get("index"))
@@ -980,6 +1022,7 @@ if view == "Timeline":
     st.stop()
 
 
+done_loading()
 st.subheader("Who is working on what")
 for w in team_warnings:
     st.warning(w)

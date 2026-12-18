@@ -113,6 +113,45 @@ header[data-testid="stHeader"] { display: none; }
 .im-pill.im-same { background: #4a1d22; color: #fca5a5; }
 .im-pill.im-near { background: #4a3d0c; color: #fde047; }
 .im-source { margin-top: 4px; color: #7d8696; font-size: 12.5px; }
+/* The loading screen (UI_ref L3): over everything below the top bar until the first page is drawn. */
+.st-key-im_loading { position: fixed; top: 64px; left: 0; right: 0; bottom: 0; z-index: 999980;
+  background: #0e121a; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 0; text-align: center; }
+.st-key-im_loading > div { width: auto; }
+.im-load { display: flex; flex-direction: column; align-items: center; }
+.im-load img { width: 240px; height: 110px; margin-bottom: 28px; }
+.im-load-title { font-size: 1.9rem; font-weight: 800; color: #f5f7fa; margin: 0 0 12px; }
+.im-load p { color: #b6bfcc; font-size: 1.05rem; max-width: 500px; margin: 0 0 32px; line-height: 1.5; }
+.im-load-bar { position: relative; width: 480px; height: 3px; border-radius: 2px; background: #1f2532;
+  overflow: hidden; }
+.im-load-bar::after { content: ""; position: absolute; top: 0; left: 0; width: 22%; height: 100%;
+  border-radius: 2px; background: #67d4f5; animation: im-load-run 1.6s ease-in-out infinite alternate; }
+@keyframes im-load-run { from { transform: translateX(0); } to { transform: translateX(355%); } }
+.im-load-step { margin-top: 12px; font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; color: #9aa4b2;
+  min-height: 1.3em; max-width: 640px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style>
 """
 
+
+# The loading screen's branch graph: the main line with two branches whose dashes flow and whose
+# last commits pulse. An <img> for the same reason as the logo (st.html removes inline <svg>).
+_LOADING_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="110" viewBox="0 0 240 110" fill="none">'
+    '<style>.flow{stroke-dasharray:7 5;animation:f 1.2s linear infinite}'
+    '@keyframes f{to{stroke-dashoffset:-24}}'
+    '.dot{transform-box:fill-box;transform-origin:center;animation:p 1.6s ease-in-out infinite}'
+    '.late{animation-delay:.8s}@keyframes p{50%{opacity:.35;transform:scale(.7)}}</style>'
+    '<path d="M24 55H216" stroke="#2a3140" stroke-width="2.5"/>'
+    f'<path class="flow" d="M66 55C82 55 82 19 100 19H150C168 19 168 55 186 55" stroke="{ACCENT}" stroke-width="2.5"/>'
+    '<path class="flow" d="M88 55C104 55 104 91 122 91H158" stroke="#a78bfa" stroke-width="2.5"/>'
+    '<circle cx="18" cy="55" r="6" fill="#0e121a" stroke="#8b94a3" stroke-width="2.5"/>'
+    '<circle cx="60" cy="55" r="6" fill="#0e121a" stroke="#8b94a3" stroke-width="2.5"/>'
+    '<circle cx="222" cy="55" r="6" fill="#0e121a" stroke="#4b5563" stroke-width="2.5"/>'
+    f'<circle class="dot" cx="125" cy="19" r="6.5" fill="{ACCENT}"/>'
+    '<circle class="dot late" cx="162" cy="91" r="5" fill="#7c5cc4"/></svg>')
+
+LOADING = ('<div class="im-load">'
+           f'<img alt="" src="data:image/svg+xml,{quote(_LOADING_SVG)}">'
+           '<div class="im-load-title">Mapping who works where…</div>'
+           '<p>Following every unmerged branch, open PR and claimed issue in your repo.</p>'
+           '<div class="im-load-bar"></div></div>')
