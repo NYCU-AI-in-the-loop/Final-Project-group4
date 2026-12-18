@@ -3,7 +3,8 @@
 The page asks for as little as possible: one sentence for a new task. The AI guesses its files,
 and git and PLAN.md decide the rest: which files can be worked on now, which wait for whom and
 until when. What happened (commits, merges) is drawn from git at its real dates; what is planned
-is dashed, from PLAN.md. The page reruns when git changes, so a merge shows up by itself.
+is dashed, from PLAN.md. The page reruns when git changes, so a merge shows up by itself; for a
+GitHub URL it also fetches again every minute or few while it is open.
 
 Nothing here writes to a repository, except "Save to PLAN.md" in the demo repository made by
 demo/make_demo_repo.py. Elsewhere new tasks are drafts in this browser session (dashed on the
@@ -38,6 +39,7 @@ DAYS_BEFORE, DAYS_AFTER = 7, 10      # the window shown around today
 HALO_SECONDS = 12                     # how long a fresh merge or branch stays highlighted
 DEMO_MARKER = "impactmap-demo"        # in .git of a repository made by demo/make_demo_repo.py
 REFRESH_SECONDS = 3
+FETCH_KEY = "repo_fetch"              # app.py's load_repo() fetches from GitHub again when this goes up
 UNPLANNED = "not in the plan"         # status of a branch no unfinished task names
 MAX_CHECK_FIRST = 2                   # branches named in "Check with ... first"; the rest are counted
 MAX_UNPLANNED = 8                     # branches not in PLAN.md drawn at most; colliding ones come first
@@ -564,8 +566,17 @@ def _drafts(drafts, repo, base, me):
 # --- Keeping the page current ---
 
 @st.fragment(run_every=REFRESH_SECONDS)
-def _watch(repo):
-    """Rerun the page when a branch, merge or PLAN.md commit lands, or when a highlight runs out."""
+def _watch(repo, fetch_every=0):
+    """Rerun the page when a branch, merge or PLAN.md commit lands, or when a highlight runs out.
+
+    `fetch_every`: seconds between fetches from GitHub (0 for a local path, which is never fetched).
+    """
+    if fetch_every:
+        last = st.session_state.setdefault("plan_fetched_at", time.time())
+        if time.time() - last >= fetch_every:
+            st.session_state["plan_fetched_at"] = time.time()
+            st.session_state[FETCH_KEY] = st.session_state.get(FETCH_KEY, 0) + 1
+            st.rerun()
     try:
         heads = git(repo, "for-each-ref", "--format=%(refname) %(objectname)")
     except RuntimeError:
@@ -628,13 +639,19 @@ def _unplanned_rows(others, files, today):
             for o in ranked]
 
 
-def show(repo, base, prs, me="", issues=(), also_me=(), also_me_picker=None):
-    """`also_me`: commit emails the user picked as theirs; `also_me_picker(branches)` draws that list."""
+def _every(seconds):
+    return "minute" if seconds <= 60 else f"{round(seconds / 60)} minutes"
+
+
+def show(repo, base, prs, me="", issues=(), also_me=(), also_me_picker=None, fetch_every=0):
+    """`also_me`: commit emails the user picked as theirs; `also_me_picker(branches)` draws that list.
+    `fetch_every`: seconds between fetches from GitHub, 0 for a local path."""
     st.subheader("Team plan")
+    where = (f"It fetches from GitHub every {_every(fetch_every)} while it is open" if fetch_every else
+             "For a local path it does not fetch: run `git fetch` there to see teammates' new pushes")
     st.caption(f"Branches from git and tasks from {plan.PLAN_FILE} on `{base}`. "
                f"A branch that is not in {plan.PLAN_FILE} is drawn too. "
-               "For a local repository the page updates itself when someone starts or merges a branch; "
-               "a GitHub URL is fetched again every 10 minutes.")
+               f"The page updates itself when someone starts or merges a branch. {where}.")
     today = _today()
     loaded = plan.read(repo, base)
     if loaded is None:
@@ -654,7 +671,7 @@ def show(repo, base, prs, me="", issues=(), also_me=(), also_me_picker=None):
         st.warning(f"Could not read the branches, so only planned files are compared: {_md(e)}")
     tasks, unplanned = plan.match_branches(tasks, status, in_flight, prs)
     others = [o for o in unplanned if not identity.is_me(o.owner, o.email, me, also_me)]
-    _watch(repo)
+    _watch(repo, fetch_every)
     recent = _changes(tasks, status, (repo, base))
     if "plan_save_error" in st.session_state:
         st.error(f"Could not save: {st.session_state.pop('plan_save_error')}")
