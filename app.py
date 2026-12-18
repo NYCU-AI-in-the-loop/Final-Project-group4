@@ -38,8 +38,8 @@ def load_repo(text, fetch=0):
 
 
 def fetch_every():
-    """Seconds between the Plan view's fetches from GitHub: the API allows 60 requests an hour
-    without GITHUB_TOKEN, and each fetch lists the open PRs (and every 2 minutes, issues)."""
+    """Seconds between the Plan view's fetches from GitHub. Without GITHUB_TOKEN the API allows 60
+    requests an hour; each fetch costs 2 (open PRs, open issues), about 24 an hour for one open tab."""
     return 60 if os.getenv("GITHUB_TOKEN", "").strip() else 300
 
 
@@ -47,7 +47,7 @@ def open_repo(text):
     """(path, prs, warnings) from load_repo(). When fetching again fails (offline, GitHub down),
     the page keeps what it fetched last time, with a warning, instead of stopping."""
     fetch = st.session_state.get(planning_page.FETCH_KEY, 0)
-    last = st.session_state.get("repo_last")                 # (text, result, when)
+    last = st.session_state.get("repo_last")                 # (text, fetch, result, when)
     if not (fetch and last and last[0] == text):
         result = load_repo(text, fetch)
     else:
@@ -57,13 +57,24 @@ def open_repo(text):
                 result = load_repo(text, fetch)
             except Exception as e:
                 failed = (text, fetch, f"Could not fetch from GitHub again ({e}); "
-                                       f"showing what was fetched at {last[2]:%H:%M}.")
+                                       f"showing what was fetched at {last[3]:%H:%M}.")
                 st.session_state["repo_failed"] = failed
         if failed and failed[:2] == (text, fetch):
-            path, prs, warnings = last[1]
+            path, prs, warnings = last[2]
             return path, prs, warnings + [failed[2]]
-    st.session_state["repo_last"] = (text, result, datetime.now())
+    if not (last and last[:2] == (text, fetch)):            # a fetch, not a cached rerun: note its time
+        st.session_state["repo_last"] = (text, fetch, result, datetime.now())
     return result
+
+
+@st.cache_data(ttl=120, show_spinner=False)
+def load_issues(text):
+    """Open issues only, for the Plan view: one request, where load_team() also reads comments."""
+    owner_name = github.parse_url(text)
+    try:
+        return github.open_issues(*owner_name) if owner_name else []
+    except Exception:
+        return []
 
 
 @st.cache_data(ttl=120, show_spinner="Reading issues and claims from GitHub...")
@@ -266,7 +277,7 @@ def also_me_picker(branches):
 if view == "Plan":
     for w in repo_warnings:          # e.g. GitHub's rate limit: open PRs are missing from the plan
         st.warning(w)
-    planning_page.show(repo, base, prs, me, issues=load_team(repo_input)[0],
+    planning_page.show(repo, base, prs, me, issues=load_issues(repo_input),
                        also_me=also_me, also_me_picker=also_me_picker,
                        fetch_every=fetch_every() if github.parse_url(repo_input) else 0)
     st.stop()

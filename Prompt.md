@@ -354,6 +354,7 @@ Checked: 49 tests pass; headless AppTest in mock mode: submitting the form rende
 
 1. "先更新到最新main上，之後仔細思考，檢查還有沒有哪裡有問題或缺乏什麼功能。我要再發一個PR。有任何問題或疑問都先和我討論" → AI found and reproduced: a GitHub URL's Plan view never updates by itself; squash-merged tasks go back to "not started"; `PLAN.md` lines mixing backticks drop names; hans's four notes on #39. Merge comments outside the app are kiki's #41, so not repeated.
 2. Choices in AI's question form: only the GitHub refresh in this PR; every minute with a token, 5 without; local paths not fetched.
+3. "隊友有要求我做修改，先說明有什麼問題" (hansliao2015's review of #42) → AI checked both points: the warning's time moved on every rerun (a bug); the rate estimate was right in direction, though the fastapi numbers were high (1 open issue, no comments). I chose to also stop the Plan view from reading issue comments it does not use: 2 requests a fetch.
 
 **Kept / changed:** AI rewrote its first, harder-to-read version of the fallback before showing me the change. Repo warnings (e.g. rate limit) now also show on the Plan view.
-**Checked:** 152 tests pass (2 new). Plan view on this repository's real GitHub URL: fetched on open, and again when the interval was forced to pass, with no error.
+**Checked:** 152 tests pass (2 new; after the review they also check the warning's time and that the Plan view reads no comments). Plan view on this repository's real GitHub URL: fetched on open, and again when the interval was forced to pass, with no error.

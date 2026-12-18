@@ -698,14 +698,15 @@ def test_ui_a_github_plan_view_fetches_again_and_keeps_the_last_data_when_that_f
 
     def prepare(url):
         calls.append(url)
-        if len(calls) > 2:
+        if calls.count(url) > 2:
             raise RuntimeError('offline')
         return str(repo), [], []
 
     st.cache_data.clear()
     monkeypatch.setattr(dotenv, 'load_dotenv', lambda *a, **k: None)
     monkeypatch.setattr(github, 'prepare', prepare)
-    monkeypatch.setattr(github, 'open_issues', lambda owner, name: [])
+    monkeypatch.setattr(github, 'open_issues', lambda owner, name: calls.append('issues') or [])
+    monkeypatch.setattr(github, 'issue_claims', lambda *a: calls.append('comments') or ({}, []))
     monkeypatch.setattr(github, 'current_login', lambda: 'hans')
     monkeypatch.setattr(planning_page, '_today', lambda: TODAY)
     monkeypatch.delenv('GITHUB_TOKEN', raising=False)
@@ -714,21 +715,28 @@ def test_ui_a_github_plan_view_fetches_again_and_keeps_the_last_data_when_that_f
     monkeypatch.setenv('IMPACTMAP_BASE', 'main')
     app = AppTest.from_file('../app.py', default_timeout=30)
     app.query_params['view'] = 'Plan'
+    url = 'https://github.com/octo/shop'
     app.run()
-    assert not app.exception and len(calls) == 1
+    assert not app.exception and calls.count(url) == 1
     assert any('fetches from GitHub every 5 minutes' in c.value for c in app.caption)
+    assert 'comments' not in calls            # the Plan view reads the issue list only: 2 requests a fetch
 
     app.session_state['plan_fetched_at'] = 0          # 5 minutes have passed
     app.run()
-    assert not app.exception and len(calls) == 2
+    assert not app.exception and calls.count(url) == 2
+    fetched_at = app.session_state['repo_last'][3]
+    app.run()                                          # a rerun without a fetch keeps the fetch's time
+    assert app.session_state['repo_last'][3] == fetched_at
 
     app.session_state['plan_fetched_at'] = 0          # and again, but now GitHub cannot be reached
     app.run()
-    assert not app.exception and len(calls) == 3
-    assert any('Could not fetch from GitHub again (offline)' in w.value for w in app.warning)
+    assert not app.exception and calls.count(url) == 3
+    assert any(f'Could not fetch from GitHub again (offline); showing what was fetched at {fetched_at:%H:%M}'
+               in w.value for w in app.warning)
     assert list(app.dataframe[0].value['status']) == ['done', 'in progress', 'not started']   # last data kept
     app.run()
-    assert len(calls) == 3                             # not tried again on every rerun
+    assert calls.count(url) == 3                       # not tried again on every rerun
+    assert 'comments' not in calls
 
 
 def test_a_local_plan_view_never_fetches(monkeypatch, repo, no_ai):
