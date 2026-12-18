@@ -352,7 +352,7 @@ Checked: 49 tests pass; headless AppTest in mock mode: submitting the form rende
 
 **Who:** kiki0518 · **Tool / model:** Claude Code, Claude Opus 5.5 · branch `feat/merge-notifications` · **Related:** CP3 split (kiki: real notifications instead of the Plan view's toast); DECISIONS.md 2026-12-17
 
-1. "用 GitHub 留言" → AI asked who should post the comment; I chose a GitHub Action on merge over a button on the Plan view, and to commit the button branch first.
+1. "處理 GitHub comment" → AI asked who should post the comment; I chose a GitHub Action on merge over a button on the Plan view, and to commit the button branch first.
 2. AI wrote `tests/test_notify.py` first (the demo bookshop with a real merge of T2, fake GitHub API), then `impactmap/notify.py` and the workflow. A test caught a wrong first version that said a file still waited when only another file of the same task did; now each file says who it waits for.
 3. "幫我想一個範例的 new feature" → "Free shipping on orders over 1000" on the demo: `orders.py` can start now, `cart.py` waits for alice's T2; after merging T2 the comment @-mentions carol and dave.
 4. "那在網頁那邊做什麼事情的時候 會有 github action?" → nothing on the page triggers it: only a merge on GitHub. The page and the Action meet in PLAN.md.
@@ -360,3 +360,13 @@ Checked: 49 tests pass; headless AppTest in mock mode: submitting the form rende
 **Kept / changed:** I chose GitHub comments and the Action. The comment goes on the merged pull request, not on each waiting task's issue, so there is one comment per merge.
 **Checked:** 159 tests pass (9 new). `--dry-run` on the demo after `python demo/act.py merge T2` printed the comment for dave. Not covered: the workflow has not run on GitHub yet; it only runs once it is on `main`.
 
+## 2026-12-18 — Plan view fetches GitHub again while it is open `bug fix`
+
+**Who:** bbbguji · **Tool / model:** Claude Code, Claude Opus 5.5 · branch `feat/plan-github-refresh` · **Related:** DECISIONS.md 2026-12-18
+
+1. "先更新到最新main上，之後仔細思考，檢查還有沒有哪裡有問題或缺乏什麼功能。我要再發一個PR。有任何問題或疑問都先和我討論" → AI found and reproduced: a GitHub URL's Plan view never updates by itself; squash-merged tasks go back to "not started"; `PLAN.md` lines mixing backticks drop names; hans's four notes on #39. Merge comments outside the app are kiki's #41, so not repeated.
+2. Choices in AI's question form: only the GitHub refresh in this PR; every minute with a token, 5 without; local paths not fetched.
+3. "隊友有要求我做修改，先說明有什麼問題" (hansliao2015's review of #42) → AI checked both points: the warning's time moved on every rerun (a bug); the rate estimate was right in direction, though the fastapi numbers were high (1 open issue, no comments). I chose to also stop the Plan view from reading issue comments it does not use: 2 requests a fetch.
+
+**Kept / changed:** AI rewrote its first, harder-to-read version of the fallback before showing me the change. Repo warnings (e.g. rate limit) now also show on the Plan view.
+**Checked:** 152 tests pass (2 new; after the review they also check the warning's time and that the Plan view reads no comments). Plan view on this repository's real GitHub URL: fetched on open, and again when the interval was forced to pass, with no error.

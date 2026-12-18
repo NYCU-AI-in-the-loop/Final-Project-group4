@@ -1,6 +1,7 @@
 """Streamlit UI: describe a planned change, see which files and teammates it affects."""
 import re
 from collections import Counter
+from datetime import datetime
 from html import escape
 from pathlib import Path, PurePosixPath
 
@@ -22,15 +23,58 @@ load_dotenv(Path(__file__).resolve().parent / ".env")
 DEFAULT_REPO = os.getenv("IMPACTMAP_REPO") or "https://github.com/fastapi/full-stack-fastapi-template"
 
 
-@st.cache_data(ttl=600, show_spinner="Cloning / updating repository and fetching open PRs...")
-def load_repo(text):
-    """GitHub URL -> cached clone with open PRs; local path -> used as is."""
+@st.cache_data(ttl=600, max_entries=4, show_spinner="Cloning / updating repository and fetching open PRs...")
+def load_repo(text, fetch=0):
+    """GitHub URL -> cached clone with open PRs; local path -> used as is.
+
+    `fetch` is only part of the cache key: the Plan view raises it to fetch from GitHub again.
+    """
     if github.parse_url(text):
         path, prs, warnings = github.prepare(text)
         return str(path), prs, warnings
     if not Path(text).is_dir():
         raise ValueError(f"{text} is neither a GitHub URL nor a local directory")
     return text, [], []
+
+
+def fetch_every():
+    """Seconds between the Plan view's fetches from GitHub. Without GITHUB_TOKEN the API allows 60
+    requests an hour; each fetch costs 2 (open PRs, open issues), about 24 an hour for one open tab."""
+    return 60 if os.getenv("GITHUB_TOKEN", "").strip() else 300
+
+
+def open_repo(text):
+    """(path, prs, warnings) from load_repo(). When fetching again fails (offline, GitHub down),
+    the page keeps what it fetched last time, with a warning, instead of stopping."""
+    fetch = st.session_state.get(planning_page.FETCH_KEY, 0)
+    last = st.session_state.get("repo_last")                 # (text, fetch, result, when)
+    if not (fetch and last and last[0] == text):
+        result = load_repo(text, fetch)
+    else:
+        failed = st.session_state.get("repo_failed")         # (text, fetch, message)
+        if not (failed and failed[:2] == (text, fetch)):     # tried once per fetch, not on every rerun
+            try:
+                result = load_repo(text, fetch)
+            except Exception as e:
+                failed = (text, fetch, f"Could not fetch from GitHub again ({e}); "
+                                       f"showing what was fetched at {last[3]:%H:%M}.")
+                st.session_state["repo_failed"] = failed
+        if failed and failed[:2] == (text, fetch):
+            path, prs, warnings = last[2]
+            return path, prs, warnings + [failed[2]]
+    if not (last and last[:2] == (text, fetch)):            # a fetch, not a cached rerun: note its time
+        st.session_state["repo_last"] = (text, fetch, result, datetime.now())
+    return result
+
+
+@st.cache_data(ttl=120, show_spinner=False)
+def load_issues(text):
+    """Open issues only, for the Plan view: one request, where load_team() also reads comments."""
+    owner_name = github.parse_url(text)
+    try:
+        return github.open_issues(*owner_name) if owner_name else []
+    except Exception:
+        return []
 
 
 @st.cache_data(ttl=120, show_spinner="Reading issues and claims from GitHub...")
@@ -177,7 +221,7 @@ also_me = st.session_state.get("also_me", [])
 with st.expander("Repository and settings", expanded=not os.getenv("IMPACTMAP_REPO")):
     repo_input = st.text_input("GitHub URL or local repository path", value=DEFAULT_REPO)
     try:
-        repo, prs, repo_warnings = load_repo(repo_input)
+        repo, prs, repo_warnings = open_repo(repo_input)
         repo_error = None
     except Exception as e:
         repo_error = e
@@ -231,8 +275,11 @@ def also_me_picker(branches):
 
 
 if view == "Plan":
-    planning_page.show(repo, base, prs, me, issues=load_team(repo_input)[0],
-                       also_me=also_me, also_me_picker=also_me_picker)
+    for w in repo_warnings:          # e.g. GitHub's rate limit: open PRs are missing from the plan
+        st.warning(w)
+    planning_page.show(repo, base, prs, me, issues=load_issues(repo_input),
+                       also_me=also_me, also_me_picker=also_me_picker,
+                       fetch_every=fetch_every() if github.parse_url(repo_input) else 0)
     st.stop()
 
 ISSUE_TEXT_LIMIT = 4000   # characters of an issue sent to the AI
