@@ -3,6 +3,8 @@
 Teammates' in-flight work on GitHub mostly lives in PRs (often from forks), not in
 branches of the repo itself, so we fetch each open PR's head as a remote ref.
 """
+import base64
+import contextvars
 import json
 import os
 import re
@@ -24,16 +26,46 @@ def parse_url(text):
 
 API = "https://api.github.com"
 
+# A token typed in the page belongs to one browser session, never to the whole server: Streamlit
+# serves every session from one process, so it is kept per thread of execution, not in os.environ.
+_session_token = contextvars.ContextVar("github_token", default=None)
+
+
+def use_token(value):
+    """Use `value` for GitHub calls from now on in this run; empty means GITHUB_TOKEN from .env.
+
+    The page calls this at the start of every run, so a run never sees another session's token.
+    """
+    _session_token.set((value or "").strip() or None)
+
+
+def token():
+    """The token typed in this session, else GITHUB_TOKEN from .env, else ""."""
+    return _session_token.get() or os.getenv("GITHUB_TOKEN", "").strip()
+
+
+def git_auth_env():
+    """Environment that makes git send the token to github.com, or None without a token.
+
+    Passed as environment, not as `-c` arguments: git() puts its arguments in error messages,
+    which the page shows. The setting lasts for one command and is never written to .git/config.
+    """
+    if not token():
+        return None
+    basic = base64.b64encode(f"x-access-token:{token()}".encode()).decode()
+    return {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "http.https://github.com/.extraHeader",
+            "GIT_CONFIG_VALUE_0": f"Authorization: Basic {basic}"}
+
 
 def api(path, method="GET", body=None):
-    """Call a GitHub REST API path and return the decoded JSON; sends GITHUB_TOKEN when it is set."""
+    """Call a GitHub REST API path and return the decoded JSON; sends the token when there is one."""
     data = None if body is None else json.dumps(body).encode()
     req = urllib.request.Request(API + path, data=data, method=method,
                                  headers={"Accept": "application/vnd.github+json"})
     if data is not None:
         req.add_header("Content-Type", "application/json")
-    if os.getenv("GITHUB_TOKEN", "").strip():
-        req.add_header("Authorization", f"Bearer {os.environ['GITHUB_TOKEN'].strip()}")
+    if token():
+        req.add_header("Authorization", f"Bearer {token()}")
     with urllib.request.urlopen(req, timeout=15) as resp:
         return json.load(resp)
 
@@ -58,12 +90,13 @@ def prepare(url, cache_dir=CACHE_DIR):
     """Clone or update the repo and fetch open PR heads. Returns (path, prs, warnings)."""
     owner, name = parse_url(url)
     path = Path(cache_dir) / f"{owner}__{name}"
+    auth = git_auth_env()      # a private repository needs it; a public one works without
     if path.exists():
-        git(path, "fetch", "--quiet", "origin")
+        git(path, "fetch", "--quiet", "origin", env=auth)
         git(path, "merge", "--quiet", "--ff-only", "@{upstream}")
     else:
         path.parent.mkdir(parents=True, exist_ok=True)
-        git(path.parent, "clone", "--quiet", f"https://github.com/{owner}/{name}.git", path.name)
+        git(path.parent, "clone", "--quiet", f"https://github.com/{owner}/{name}.git", path.name, env=auth)
 
     # Drop PR refs from a previous run: those PRs may be closed now.
     for ref in git(path, "for-each-ref", "--format=%(refname)", "refs/remotes/pr").split():
@@ -75,10 +108,10 @@ def prepare(url, cache_dir=CACHE_DIR):
     except Exception as e:
         prs = []
         warnings.append(f"Could not list open PRs from GitHub ({e}); only branches are checked. "
-                        "Setting GITHUB_TOKEN in .env avoids rate limits.")
+                        "A GitHub token avoids rate limits.")
     if prs:
         git(path, "fetch", "--quiet", "origin",
-            *[f"+refs/pull/{p['number']}/head:refs/remotes/pr/{p['number']}" for p in prs])
+            *[f"+refs/pull/{p['number']}/head:refs/remotes/pr/{p['number']}" for p in prs], env=auth)
     return path, prs, warnings
 
 
@@ -108,11 +141,11 @@ def issue_claims(owner, name, issues):
 
 
 def current_login():
-    """GitHub login that GITHUB_TOKEN belongs to, or "" without a usable token.
+    """GitHub login that the token belongs to, or "" without a usable token.
 
     Git's user.name often differs from the GitHub login that PRs and assignees use.
     """
-    if not os.getenv("GITHUB_TOKEN", "").strip():
+    if not token():
         return ""
     try:
         return api("/user")["login"]
@@ -163,8 +196,9 @@ def save_claim(owner, name, number, body, comment_id=0, login=""):
     another. Returns (comment URL, warnings). This is a public write: callers must have the
     user confirm first.
     """
-    if not os.getenv("GITHUB_TOKEN", "").strip():
-        raise WriteError("Set GITHUB_TOKEN in .env (with permission to write issues) to post claims.")
+    if not token():
+        raise WriteError("Add a GitHub token (with permission to write issues) to post claims: "
+                         "on the start page, or GITHUB_TOKEN in .env.")
     repo = f"/repos/{owner}/{name}"
     try:
         if comment_id:
@@ -174,7 +208,7 @@ def save_claim(owner, name, number, body, comment_id=0, login=""):
     except urllib.error.HTTPError as e:
         if e.code in (401, 403, 404):
             raise WriteError(f"GitHub refused the comment on #{number} (HTTP {e.code}). Check that "
-                             "GITHUB_TOKEN can write issues in this repository.") from e
+                             "the GitHub token can write issues in this repository.") from e
         raise WriteError(f"Could not post the comment on #{number} (HTTP {e.code}).") from e
 
     warnings = []

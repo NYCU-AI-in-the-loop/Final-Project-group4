@@ -2,6 +2,7 @@
 
 Everything here is plain git; no AI and no GitHub API.
 """
+import os
 import re
 import subprocess
 from collections import Counter, defaultdict
@@ -14,10 +15,11 @@ from pathlib import PurePosixPath
 GIT_UTF8 = ("-c", "core.quotePath=false", "-c", "i18n.logOutputEncoding=UTF-8")
 
 
-def git(repo, *args):
+def git(repo, *args, env=None):
+    """Run git and return its output. `env`: extra environment variables for this command only."""
     # Not text=True: that decodes with the OS locale (cp950 on many Windows setups) and crashes.
     r = subprocess.run(["git", "-C", str(repo), *GIT_UTF8, *args], capture_output=True,
-                       encoding="utf-8", errors="replace")
+                       encoding="utf-8", errors="replace", env={**os.environ, **env} if env else None)
     if r.returncode != 0:
         raise RuntimeError(f"git {' '.join(args)} failed: {r.stderr.strip()}")
     return r.stdout
