@@ -1,7 +1,8 @@
 """Streamlit UI: describe a planned change, see which files and teammates it affects."""
+import hashlib
 import re
 from collections import Counter
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from html import escape
 from pathlib import Path, PurePosixPath
 
@@ -10,7 +11,9 @@ from dotenv import load_dotenv
 
 import os
 
-from impactmap import claims as claim_comments, diagram, github, identity, intention, repo_scan, mock
+from impactmap import claims as claim_comments, diagram, github, identity, intention, layout, plan, repo_scan, mock
+from impactmap import live, timeline
+from impactmap.timeline_board import timeline_board
 from impactmap.analyze import analyze, for_user, next_steps
 from impactmap.predictor import OffTopic, resolve_model, KEY_NAMES
 from impactmap.model_picker import model_picker
@@ -19,13 +22,23 @@ from impactmap import planning_page
 
 load_dotenv(Path(__file__).resolve().parent / ".env")
 
-# IMPACTMAP_REPO / IMPACTMAP_BASE only change what the fields start with (e.g. a local clone for testing).
-DEFAULT_REPO = os.getenv("IMPACTMAP_REPO") or "https://github.com/fastapi/full-stack-fastapi-template"
+# IMPACTMAP_REPO opens that repository without the start page (a demo); IMPACTMAP_BASE picks its base.
+DEMO_REPO = os.getenv("IMPACTMAP_REPO", "")
+EXAMPLE_REPO = "https://github.com/fastapi/full-stack-fastapi-template"
+
+
+def token_key(token):
+    """What the caches below are keyed by instead of the token: a hash, so the token itself is never a key.
+
+    The caches are shared by every browser session; keying them by token keeps one person's
+    private repository or login from being served to another.
+    """
+    return hashlib.sha256(token.encode()).hexdigest()[:16] if token else ""
 
 
 @st.cache_data(ttl=600, max_entries=4, show_spinner="Cloning / updating repository and fetching open PRs...")
-def load_repo(text, fetch=0):
-    """GitHub URL -> cached clone with open PRs; local path -> used as is.
+def load_repo(text, token_id, fetch=0):
+    """GitHub URL -> cached clone with open PRs; local path -> used as is. `token_id`: token_key().
 
     `fetch` is only part of the cache key: the Plan view raises it to fetch from GitHub again.
     """
@@ -38,23 +51,23 @@ def load_repo(text, fetch=0):
 
 
 def fetch_every():
-    """Seconds between the Plan view's fetches from GitHub. Without GITHUB_TOKEN the API allows 60
+    """Seconds between the Plan view's fetches from GitHub. Without a token the API allows 60
     requests an hour; each fetch costs 2 (open PRs, open issues), about 24 an hour for one open tab."""
-    return 60 if os.getenv("GITHUB_TOKEN", "").strip() else 300
+    return 60 if github.token() else 300
 
 
-def open_repo(text):
+def open_repo(text, token_id):
     """(path, prs, warnings) from load_repo(). When fetching again fails (offline, GitHub down),
     the page keeps what it fetched last time, with a warning, instead of stopping."""
     fetch = st.session_state.get(planning_page.FETCH_KEY, 0)
     last = st.session_state.get("repo_last")                 # (text, fetch, result, when)
     if not (fetch and last and last[0] == text):
-        result = load_repo(text, fetch)
+        result = load_repo(text, token_id, fetch)
     else:
         failed = st.session_state.get("repo_failed")         # (text, fetch, message)
         if not (failed and failed[:2] == (text, fetch)):     # tried once per fetch, not on every rerun
             try:
-                result = load_repo(text, fetch)
+                result = load_repo(text, token_id, fetch)
             except Exception as e:
                 failed = (text, fetch, f"Could not fetch from GitHub again ({e}); "
                                        f"showing what was fetched at {last[3]:%H:%M}.")
@@ -68,8 +81,9 @@ def open_repo(text):
 
 
 @st.cache_data(ttl=120, show_spinner=False)
-def load_issues(text):
-    """Open issues only, for the Plan view: one request, where load_team() also reads comments."""
+def load_issues(text, token_id):
+    """Open issues only, for the Plan view: one request, where load_team() also reads comments.
+    `token_id`: token_key()."""
     owner_name = github.parse_url(text)
     try:
         return github.open_issues(*owner_name) if owner_name else []
@@ -78,8 +92,8 @@ def load_issues(text):
 
 
 @st.cache_data(ttl=120, show_spinner="Reading issues and claims from GitHub...")
-def load_team(text):
-    """(open issues, {issue: Claim}, warnings); empty for a local path."""
+def load_team(text, token_id):
+    """(open issues, {issue: Claim}, warnings); empty for a local path. `token_id`: token_key()."""
     owner_name = github.parse_url(text)
     if not owner_name:
         return [], {}, []
@@ -88,7 +102,7 @@ def load_team(text):
         claims, warnings = github.issue_claims(*owner_name, issues)
     except Exception as e:
         return [], {}, [f"Could not read issues from GitHub ({e}); the diagram shows branches only. "
-                        "Setting GITHUB_TOKEN in .env avoids rate limits."]
+                        "A GitHub token avoids rate limits."]
     return issues, claims, warnings
 
 
@@ -103,7 +117,8 @@ def md_code(text):
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
-def my_login():
+def my_login(token_id):
+    """The token's GitHub login. `token_id`: token_key(), so each token has its own answer."""
     return github.current_login()
 
 
@@ -195,50 +210,145 @@ def affected_table(rows):
 
 
 st.set_page_config(page_title="Impact Map", layout="wide")
-st.title("Impact Map")
-st.caption("Before you start, see who is touching the same code.")
-# Two views of the same repository. Not pages in the sidebar (see the settings note below); the
-# choice is kept in the URL (?view=Plan), so a link opens the plan directly.
-view = st.segmented_control("View", ["Analysis", "Plan"], default="Analysis", required=True, key="view",
-                            bind="query-params", label_visibility="collapsed")
+st.html(layout.CSS)
 
-available_providers = [p for p, name in KEY_NAMES.items() if os.getenv(name, "").strip()]
-if not mock.enabled():
-    if not available_providers:
-        st.warning(
-            "Missing API key: set either `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`. "
-            "Set the key for the model you want to use in the project root `.env` "
-            "(see `.env.example`), then restart Streamlit."
-        )
+# The token typed on the start page belongs to this browser session only (never the URL or a file);
+# without one, GITHUB_TOKEN from .env is used. Set on every run, before any GitHub call.
+github.use_token(st.session_state.get("gh_token"))
+token_id = token_key(github.token())
+
+# The repository chosen on the start page in this session. Every visit starts there, even with
+# ?repo=... in the URL or IMPACTMAP_REPO set: those only fill in the box. HOME sets it back to "".
+repo_input = st.session_state.setdefault("repo", "")
+
+
+def go_home():
+    """Back to the start page: forget the repository and everything about it, but keep the token."""
+    keep = st.session_state.get("gh_token", "")
+    st.session_state.clear()
+    st.session_state.update(gh_token=keep, repo="")
+    # Only ?repo=: the view and login parameters belong to their widgets, which may not be cleared.
+    st.query_params.pop("repo", None)
+
+
+# Top bar, fixed at the top (layout.CSS): the name; once a repository is open, its three views
+# (kept in the URL, ?view=Plan, so a link opens one directly); HOME and the repository on GitHub.
+# "Analyze" is the earlier page with the git graph; Add Task on the timeline does the same analysis.
+view = None
+with st.container(key="im_header"):
+    brand, tabs, links = st.columns([1.3, 3, 1.3], vertical_alignment="center")
+    brand.html(layout.BRAND)
+    if repo_input:
+        with tabs:
+            # No format_func: ?view= is matched against the shown label. Icons come from layout.CSS.
+            view = st.segmented_control("View", ["Timeline", "Plan", "Analyze"], default="Timeline",
+                                        required=True, key="view", bind="query-params",
+                                        label_visibility="collapsed")
+    with links.container(horizontal=True, horizontal_alignment="right", vertical_alignment="center"):
+        st.button("HOME", key="nav_home", on_click=go_home)
+        if github.parse_url(repo_input):
+            # width="content": a container stretches by default, which left the link short of the edge.
+            with st.container(key="nav_github", width="content"):
+                st.link_button("GitHub", "https://github.com/%s/%s" % github.parse_url(repo_input))
+
+
+def start_page():
+    """The first screen: a repository and, optionally, a token. Nothing else is asked yet."""
+    _, middle, _ = st.columns([1, 2.6, 1])
+    with middle:
+        st.html(layout.HERO)
+        # A form, so Enter in either box is the same as Next.
+        with st.form("start", border=False):
+            url = st.text_input("GitHub repository URL", value=st.query_params.get("repo") or DEMO_REPO,
+                                placeholder="https://github.com/owner/repo",
+                                help="Or the path of a local clone; run `git fetch` there first.")
+            from_env = os.getenv("GITHUB_TOKEN", "").strip()
+            typed = st.text_input("GitHub token", type="password",
+                                  placeholder="Using GITHUB_TOKEN from .env" if from_env else "github_pat_…")
+            st.caption(layout.TOKEN_HELP)
+            go = st.form_submit_button("Next", type="primary", icon=":material/arrow_forward:")
+        st.caption(f"No repository at hand? Try `{EXAMPLE_REPO}`.")
+    if not go:
+        return
+    text = url.strip()
+    if not text:
+        middle.error("Enter a GitHub repository URL.")
+        return
+    github.use_token(typed)          # try it now; it is kept only if the repository opens
+    try:
+        load_repo(text, token_key(github.token()))
+    except Exception as e:
+        hint = ""
+        if github.parse_url(text):
+            hint = (" GitHub refused the token: check that it is valid and can read this repository."
+                    if github.token() else " If the repository is private, add a token.")
+        middle.error(f"Could not open the repository: {e}.{hint}")
+        return
+    st.session_state.update(gh_token=typed.strip(), repo=text)
+    st.query_params["repo"] = text
+    st.rerun()
+
+
+if not repo_input:
+    start_page()
+    st.stop()
+
+try:
+    repo, prs, repo_warnings = open_repo(repo_input, token_id)
+except Exception as e:
+    st.error(f"Could not open the repository `{repo_input}`: {e}. Press HOME to choose another one.")
+    st.stop()
 
 # Emails the user picked as theirs under "Also me" (issue #22). The list is drawn with the results,
 # but every part of the page leaves those commits and branches out.
 also_me = st.session_state.get("also_me", [])
 
-# Settings stay under the title (not in the sidebar: toggling it lagged after an analysis),
-# in an expander that starts open so first-time users see the repository, and can fold it away.
-# It starts folded when IMPACTMAP_REPO picks the repository (a demo): the caption below still names it.
-with st.expander("Repository and settings", expanded=not os.getenv("IMPACTMAP_REPO")):
-    repo_input = st.text_input("GitHub URL or local repository path", value=DEFAULT_REPO)
-    try:
-        repo, prs, repo_warnings = open_repo(repo_input)
-        repo_error = None
-    except Exception as e:
-        repo_error = e
-    if not repo_error:
-        col_me, col_base, col_days = st.columns(3)
-        # In the URL too (?me=bob): two windows can be two people, e.g. in a demo.
-        me = col_me.text_input("Your GitHub login (excluded from warnings)", value=my_login(), key="me",
-                               bind="query-params")
-        base = col_base.text_input("Base branch", value=os.getenv("IMPACTMAP_BASE") or repo_scan.default_base(repo))
-        days = col_days.number_input("Recent-author window (days)", 7, 365, 90)
-        # What is in effect now, next to the login: one typed but not applied with Enter shows the old one.
-        st.caption(identity.describe(me, also_me, fmt=md_code))
-if repo_error:
-    st.error(f"Could not open repository: {repo_error}. Change it under \"Repository and settings\".")
-    st.stop()
-st.caption(f"`{repo_input}` · {len(prs)} open PRs loaded as in-flight work" if prs else
-           f"`{repo_input}` · local path: run `git fetch` there first so teammates' branches are up to date.")
+# The second bar: the repository, and (filled in below) what the timeline shows.
+repo_col, legend_col, add_col = st.columns([2.4, 4, 2.6], vertical_alignment="center")
+repo_slot, legend_slot = repo_col.empty(), legend_col.empty()
+# Only the last part of the URL or path: the repository's name. The full text is in the hover tip.
+repo_name = (github.parse_url(repo_input)[1] if github.parse_url(repo_input)
+             else Path(repo_input).name or repo_input)
+repo_slot.html(f'<div class="im-repo" title="{escape(repo_input)}">{escape(repo_name)}</div>')
+# No settings on the page: who I am is the token's login (none without a token), the base branch is
+# IMPACTMAP_BASE or the repository's default, and recent authors are those of the last RECENT_DAYS.
+RECENT_DAYS = 90
+me = my_login(token_id)
+base = os.getenv("IMPACTMAP_BASE") or repo_scan.default_base(repo)
+days = RECENT_DAYS
+
+
+def open_dialog(name):
+    """Keep dialog `name` open over the following reruns, until it closes itself or is dismissed.
+
+    Calling a dialog only on the run its button was clicked is not enough: typing in it reruns
+    the whole page in tests (in the browser, only the dialog), and then it would be gone.
+    """
+    st.session_state["dialog"] = name
+
+
+def close_dialog():
+    st.session_state.pop("dialog", None)
+
+
+# Add Task opens its dialog further down, once the team's work is loaded.
+if view == "Timeline":
+    with add_col.container(horizontal=True, horizontal_alignment="right", vertical_alignment="center", wrap=False):
+        # Plain HTML buttons: they move the chart in the browser (timeline_board.js) without a rerun.
+        st.html(timeline.NAV, width="content")
+        st.button("Add Task", icon=":material/add:", type="primary", key="add_task_button",
+                  on_click=open_dialog, args=("add_task",))
+if not github.parse_url(repo_input):
+    st.caption("Local path: run `git fetch` there first so teammates' branches are up to date. "
+               "Issues are not shown for a local path.")
+
+available_providers = [p for p, name in KEY_NAMES.items() if os.getenv(name, "").strip()]
+if view != "Timeline" and not mock.enabled() and not available_providers:
+    st.warning(
+        "Missing API key: set either `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`. "
+        "Set the key for the model you want to use in the project root `.env` "
+        "(see `.env.example`), then restart Streamlit."
+    )
 
 
 @st.cache_data(ttl=600, show_spinner=False)
@@ -277,14 +387,14 @@ def also_me_picker(branches):
 if view == "Plan":
     for w in repo_warnings:          # e.g. GitHub's rate limit: open PRs are missing from the plan
         st.warning(w)
-    planning_page.show(repo, base, prs, me, issues=load_issues(repo_input),
+    planning_page.show(repo, base, prs, me, issues=load_issues(repo_input, token_id),
                        also_me=also_me, also_me_picker=also_me_picker,
                        fetch_every=fetch_every() if github.parse_url(repo_input) else 0)
     st.stop()
 
 ISSUE_TEXT_LIMIT = 4000   # characters of an issue sent to the AI
 MAX_ISSUE_HINTS = 6
-
+MAX_ISSUE_CHOICES = 8     # issues listed in Add Task; the search box finds the others
 
 
 @st.cache_data(ttl=600, show_spinner="Reading branches...")
@@ -302,7 +412,7 @@ def load_branches(repo_path, base, heads):
 
 
 # Everyone's in-flight work, read before the form so "#12" can be looked up.
-issues, claims, team_warnings = load_team(repo_input)
+issues, claims, team_warnings = load_team(repo_input, token_id)
 try:
     heads = repo_scan.git(repo, "for-each-ref", "--format=%(refname) %(objectname)")
     branches, history, main_commits, commit_info = load_branches(repo, base, heads)
@@ -310,6 +420,35 @@ try:
 except RuntimeError as e:
     st.error(f"Could not read the git history: {e}")
     st.stop()
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def plan_tasks(repo_path, base, heads):
+    """PLAN.md tasks on `base` (their End dates end bars on the timeline); `heads` is only the cache key."""
+    loaded = plan.read(repo_path, base)
+    return loaded[0] if loaded else []
+
+
+@st.cache_data(ttl=600, show_spinner="Reading finished work...")
+def finished_work(text, repo_path, base, since, token_id, heads):
+    """(items, warnings): work finished since `since`, for timeline.past_bars().
+
+    A GitHub URL asks GitHub (squash merges and closed issues included); a local path, or GitHub
+    failing, reads merge commits from git. `token_id` and `heads` are only cache keys.
+    """
+    owner_name = github.parse_url(text)
+    if owner_name:
+        try:
+            return github.closed_work(*owner_name, since), []
+        except Exception as e:
+            warning = (f"Could not read closed PRs and issues from GitHub ({e}); finished work on the "
+                       "timeline comes from merge commits only. A GitHub token avoids rate limits.")
+    else:
+        warning = None
+    try:
+        return repo_scan.merged_work(repo_path, base, since), [warning] if warning else []
+    except RuntimeError as e:
+        return [], [w for w in (warning, f"Could not read merged branches from git ({e}).") if w]
 
 
 @st.cache_data(ttl=600, show_spinner="Finding files that import yours...")
@@ -332,80 +471,107 @@ def others_on(number):
     return [c for c in cards if number and c.issue == number and not diagram.owned_by(c, me, also_me)]
 
 
-# One box for both kinds of intention. A form so that Cmd/Ctrl+Enter runs the analysis; outside a
-# form it only applies the text and the button is not clicked.
-with st.form("describe", border=False):
-    description = st.text_area("What do you want to do?",
-                               placeholder='e.g. "Add password reset by email to the login page", '
-                                           'or "I\'m working on #12"')
-    if issues:
-        lines = [f"- #{i['number']} {md_text(short(i['title'], 80))}" for i in issues[:MAX_ISSUE_HINTS]]
-        if len(issues) > MAX_ISSUE_HINTS:
-            lines.append(f"- … and {len(issues) - MAX_ISSUE_HINTS} more")
-        st.caption("Open issues:\n" + "\n".join(lines))
-    button_col, model_col = st.columns([1, 2.5], width=400, vertical_alignment="center")
-    try:
-        default_provider, _ = resolve_model()
-    except ValueError:
-        default_provider = "openai"
-        st.warning("Invalid AI_PROVIDER configuration. Use openai or claude; defaulting to OpenAI.")
-    if not mock.enabled() and available_providers and default_provider not in available_providers:
-        default_provider = available_providers[0]
-    model_labels = {"openai": "OpenAI", "claude": "Claude"}
-    selectable_providers = list(KEY_NAMES) if mock.enabled() else available_providers
-    selected_provider = st.session_state.get("model_picker", {}).get("provider")
-    if selected_provider not in selectable_providers:
-        selected_provider = default_provider if selectable_providers else None
-    with model_col:
-        selection = model_picker(
-            key="model_picker",
-            data={
-                "selected": selected_provider,
-                "disabled": mock.enabled(),
-                "options": [
-                    {"value": p,
-                     "label": label + (" (Missing API key)" if p not in selectable_providers else ""),
-                     "disabled": p not in selectable_providers}
-                    for p, label in model_labels.items()
-                ],
-            },
-            default={"provider": selected_provider},
-            on_provider_change=lambda: None,
-        )
-    provider = selection.provider
-    if provider not in selectable_providers:
-        provider = selected_provider
-    submitted = button_col.form_submit_button("Analyze", type="primary",
-                                              disabled=not mock.enabled() and not available_providers)
-    if mock.enabled():
-        st.caption("MOCK mode: fixed sample data; no model API is called. Set IMPACTMAP_MOCK=0 to use AI.")
+class AnalysisError(Exception):
+    """The intention could not be analyzed; the message says why."""
 
-if submitted:
-    text = description.strip()
-    issue, unknown = intention.referenced_issue(text, issues)
-    if unknown and not issue:
-        st.warning(", ".join(f"#{n}" for n in unknown) + " is not an open issue here; "
-                   "treating your text as a description of the change.")
+
+def default_provider():
+    """(provider used when none is picked, warning or None): AI_PROVIDER, else one with a key."""
+    warning = None
+    try:
+        provider, _ = resolve_model()
+    except ValueError:
+        provider = "openai"
+        warning = "Invalid AI_PROVIDER configuration. Use openai or claude; defaulting to OpenAI."
+    if not mock.enabled() and available_providers and provider not in available_providers:
+        provider = available_providers[0]
+    return provider, warning
+
+
+def analyze_intention(text, issue, provider):
+    """My intention as kept in the session: `text`, the open `issue` it names (or None), and the AI's report.
+
+    An issue whose branch or claim already lists its files needs no AI: mine, or someone else's
+    (then I would edit the same files). Those are resolved on every run, so they stay current.
+    Otherwise the AI predicts the files. Raises AnalysisError.
+    """
     saved = {"repo": repo_input, "text": text, "issue": issue["number"] if issue else 0,
              "report": None, "warnings": list(repo_warnings)}
-    # An issue whose branch or claim already lists its files needs no AI: mine, or someone else's
-    # (then I would edit the same files). Those are resolved below on every run, so they stay
-    # current. Otherwise the AI predicts the files.
-    if not my_issue_card(saved["issue"]) and not any(c.files for c in others_on(saved["issue"])):
+    if my_issue_card(saved["issue"]) or any(c.files for c in others_on(saved["issue"])):
+        return saved
+    try:
         provider, model = resolve_model(provider)
-        if not mock.enabled() and not os.getenv(KEY_NAMES[provider], "").strip():
-            st.error(f"Missing API key: {KEY_NAMES[provider]}. "
-                     "Set it in the project root .env, then restart Streamlit.")
-            st.stop()
-        ai_text = f"{issue['title']}\n\n{issue['body']}\n\n{text}"[:ISSUE_TEXT_LIMIT] if issue else text
+    except ValueError as e:
+        raise AnalysisError(str(e)) from e
+    if not mock.enabled() and not os.getenv(KEY_NAMES[provider], "").strip():
+        raise AnalysisError(f"Missing API key: {KEY_NAMES[provider]}. "
+                            "Set it in the project root .env, then restart Streamlit.")
+    ai_text = f"{issue['title']}\n\n{issue['body']}\n\n{text}"[:ISSUE_TEXT_LIMIT] if issue else text
+    try:
+        with st.spinner("Asking the AI which files this will touch..."):
+            saved["report"] = analyze(repo, ai_text, me=me, base=base, days=int(days), prs=prs,
+                                      provider=provider, model=model)
+    except (OffTopic, ValueError, RuntimeError) as e:
+        raise AnalysisError(str(e)) from e
+    return saved
+
+
+if view == "Analyze":
+    # One box for both kinds of intention. A form so that Cmd/Ctrl+Enter runs the analysis; outside a
+    # form it only applies the text and the button is not clicked.
+    with st.form("describe", border=False):
+        description = st.text_area("What do you want to do?",
+                                   placeholder='e.g. "Add password reset by email to the login page", '
+                                               'or "I\'m working on #12"')
+        if issues:
+            lines = [f"- #{i['number']} {md_text(short(i['title'], 80))}" for i in issues[:MAX_ISSUE_HINTS]]
+            if len(issues) > MAX_ISSUE_HINTS:
+                lines.append(f"- … and {len(issues) - MAX_ISSUE_HINTS} more")
+            st.caption("Open issues:\n" + "\n".join(lines))
+        button_col, model_col = st.columns([1, 2.5], width=400, vertical_alignment="center")
+        fallback_provider, provider_warning = default_provider()
+        if provider_warning:
+            st.warning(provider_warning)
+        model_labels = {"openai": "OpenAI", "claude": "Claude"}
+        selectable_providers = list(KEY_NAMES) if mock.enabled() else available_providers
+        selected_provider = st.session_state.get("model_picker", {}).get("provider")
+        if selected_provider not in selectable_providers:
+            selected_provider = fallback_provider if selectable_providers else None
+        with model_col:
+            selection = model_picker(
+                key="model_picker",
+                data={
+                    "selected": selected_provider,
+                    "disabled": mock.enabled(),
+                    "options": [
+                        {"value": p,
+                         "label": label + (" (Missing API key)" if p not in selectable_providers else ""),
+                         "disabled": p not in selectable_providers}
+                        for p, label in model_labels.items()
+                    ],
+                },
+                default={"provider": selected_provider},
+                on_provider_change=lambda: None,
+            )
+        provider = selection.provider
+        if provider not in selectable_providers:
+            provider = selected_provider
+        submitted = button_col.form_submit_button("Analyze", type="primary",
+                                                  disabled=not mock.enabled() and not available_providers)
+        if mock.enabled():
+            st.caption("MOCK mode: fixed sample data; no model API is called. Set IMPACTMAP_MOCK=0 to use AI.")
+
+    if submitted:
+        text = description.strip()
+        issue, unknown = intention.referenced_issue(text, issues)
+        if unknown and not issue:
+            st.warning(", ".join(f"#{n}" for n in unknown) + " is not an open issue here; "
+                       "treating your text as a description of the change.")
         try:
-            with st.spinner("Asking the AI which files this will touch..."):
-                saved["report"] = analyze(repo, ai_text, me=me, base=base, days=int(days), prs=prs,
-                                          provider=provider, model=model)
-        except (OffTopic, ValueError, RuntimeError) as e:
+            st.session_state["intention"] = analyze_intention(text, issue, provider)
+        except AnalysisError as e:
             st.error(str(e))
             st.stop()
-    st.session_state["intention"] = saved
 
 # My intention (kept in this browser session only, never posted) and what collides with it.
 intent = st.session_state.get("intention")
@@ -420,7 +586,10 @@ if intent:
         mine, my_files = existing, existing.files
         my_importers = importers_of(repo, tuple(my_files))
     else:
-        if report:
+        if intent.get("files") is not None:      # the list as the user edited it (Edit file list)
+            my_files = intent["files"]
+            my_importers = importers_of(repo, tuple(my_files))
+        elif report:
             my_files = [r.path for r in report.rows if r.kind == "predicted"]
             # Only files that import mine are indirect collisions; "worth checking" files are ones
             # the AI read and expects to stay unchanged.
@@ -438,23 +607,6 @@ if intent:
     hits = diagram.collisions(cards, mine.id, my_files, my_importers, issue=intent["issue"], me=me,
                               emails=also_me)
 
-st.subheader("Who is working on what")
-for w in team_warnings:
-    st.warning(w)
-elements, height = diagram.elements(main_commits, cards, commit_info, mine=mine.id if mine else None, hits=hits)
-selection = team_diagram(key="team_diagram",
-                         data={"elements": elements, "height": height, "scope": repo_input,
-                               "selected": st.session_state.get("team_diagram", {}).get("selected")},
-                         default={"selected": None}, on_selected_change=lambda: None)
-if mine:
-    st.caption("Your intention is on the top row. Red = edits the same files as you; amber = edits files "
-               "that import yours; everything else is dimmed. Hover for details, click a card to see it "
-               "below, double-click to open it on GitHub. Drag to move, scroll to zoom.")
-else:
-    st.caption("Blue = open PR, teal = branch, purple dashed = claimed issue not started, grey dashed = "
-               "assigned issue. Describe what you want to do above to see whose work you would collide "
-               "with. Drag to move, scroll to zoom, hover for details.")
-
 
 def overlap_labels(files, skip_issue):
     """[(label, author, shared files)] for the claim comment: other work touching `files`."""
@@ -466,13 +618,14 @@ def overlap_labels(files, skip_issue):
     return found
 
 
-@st.dialog("Claim issue", width="large")
+@st.dialog("Claim issue", width="large", on_dismiss=close_dialog)
 def claim_dialog(issue, files_guess, comment_id=0):
     n = issue["number"]
     st.markdown(f"**[#{n}]({issue['url']})**")
     st.text(issue["title"])
     if not me:
-        st.error("Fill in your GitHub login above (or set GITHUB_TOKEN in .env) first.")
+        st.error("Add a GitHub token on the start page (or set GITHUB_TOKEN in .env) first: "
+                 "the claim is posted as the token's account.")
         return
     files_key = f"claim_files:{repo_input}:{n}"
     if files_key not in st.session_state:
@@ -499,6 +652,7 @@ def claim_dialog(issue, files_guess, comment_id=0):
             return
         load_team.clear()
         del st.session_state[files_key]
+        close_dialog()
         st.session_state["claim_posted"] = (n, url, warnings)
         st.rerun()
 
@@ -519,6 +673,331 @@ def plan_on_plan_view(title, files, issue, source):
     st.session_state["view"] = "Plan"
 
 
+def claimable_issue():
+    """(open issue of my intention, comment id of my claim on it or 0), or (None, 0) when it cannot be claimed.
+
+    Claiming is offered only while nobody else has the issue and I have not started a branch;
+    my existing claim comment is edited in place, never posted twice.
+    """
+    issue = next((i for i in issues if intent and i["number"] == intent["issue"]), None)
+    if not (issue and mine and not others_on(issue["number"]) and mine.kind in ("draft", "planned")
+            and github.parse_url(repo_input)):
+        return None, 0
+    return issue, claims[issue["number"]].comment_id if mine.kind == "planned" else 0
+
+
+def source_label():
+    """Where my files came from, in a few words."""
+    if report:
+        return {"ai": f"AI ({report.provider} · {report.model})", "mock": "MOCK data (AI not called)"}.get(
+            report.source, "keyword matching (not AI)")
+    if mine.kind != "draft":
+        return "your branch" if mine.commits else f"the claim comment on #{mine.issue}"
+    return f"other people's work on #{mine.issue} (no AI call)" if my_files else "nothing"
+
+
+def card_details(card, bar=None):
+    """What a card is: its title, link, people, collision with my task, and files.
+
+    `bar`: the card's timeline.Bar, whose title and dates are the ones the timeline shows.
+    """
+    # Titles come from other people's PRs and issues: shown as plain text, not markdown.
+    if bar:
+        st.markdown(f"**{md_text(bar.title)}**")
+        st.caption(md_text(bar.subtitle) + f" · {bar.start:%m/%d} → "
+                   + ("open, no planned end" if bar.ongoing else f"{bar.end:%m/%d}"))
+    else:
+        st.text(f"{diagram.work_label(card)}  {card.title}")
+    if card.url.startswith("https://github.com/"):
+        st.markdown(f"[Open on GitHub ↗]({card.url})")
+    st.caption(f"{card.author} · {diagram.STATUS[card.kind]}"
+               + (f" · issue #{card.issue}" if card.issue else "")
+               + (f" · claimed {card.since[:10]}" if card.since else ""))
+    if card.id in hits:
+        text = diagram.hit_text(*hits[card.id])
+        st.warning(text[0].upper() + text[1:])
+    # Other teammates' work on this card's files or issue; my task is the warning above.
+    others = diagram.overlaps(card, [c for c in cards if c is not mine and c.kind != "draft"])
+    if others:
+        st.markdown("**Collides with**\n" + "\n".join(
+            f"- {md_text(diagram.work_label(o))} ({md_text(o.author)}): "
+            + (", ".join(md_code(f) for f in shared) if shared else "same issue")
+            for o, shared in others))
+    if card.files:
+        st.markdown("\n".join(f"- `{f}`" for f in card.files))
+    elif card.kind == "unknown":
+        st.info("Assigned, but nobody has listed the files yet: no claim comment and no commits.")
+
+
+@st.dialog("Details", width="medium")
+def card_dialog(card, bar):
+    card_details(card, bar)
+
+
+@st.dialog("Finished work", width="medium")
+def past_dialog(bar):
+    """A merged or closed bar: what it was, when, and who. Its files are not read."""
+    st.markdown(f"**{md_text(bar.title)}**")
+    st.caption(md_text(bar.subtitle) + f" · {bar.start:%m/%d} → {bar.end:%m/%d}")
+    if bar.url.startswith("https://github.com/"):
+        st.markdown(f"[Open on GitHub ↗]({bar.url})")
+    if bar.people:
+        st.caption(", ".join(bar.people))
+
+
+@st.dialog("Edit file list", width="large", on_dismiss=close_dialog)
+def edit_files_dialog():
+    """The files my task will change, as a list I can correct; the timeline compares these."""
+    st.caption(f"From {source_label()}. One path per line; the timeline compares these with everyone's work.")
+    listed = st.text_area("Files", value="\n".join(my_files), height=220, label_visibility="collapsed")
+    files = list(dict.fromkeys(line.strip() for line in listed.splitlines() if line.strip()))
+    new = [f for f in files if f not in set(repo_scan.list_files(repo, base))]
+    if new:
+        st.caption("Not in the repository yet (new files): " + ", ".join(md_code(f) for f in new))
+    if report and not report.empty:
+        with st.expander("Why these files"):
+            st.html(affected_table(report.rows), unsafe_allow_javascript=True)
+    save_col, reset_col = st.columns(2)
+    if save_col.button("Save", type="primary", width="stretch"):
+        st.session_state["intention"]["files"] = files
+        close_dialog()
+        st.rerun()
+    if report and reset_col.button("Back to the AI's list", width="stretch"):
+        st.session_state["intention"].pop("files", None)
+        close_dialog()
+        st.rerun()
+
+
+def opened(created_at, today):
+    """'opened today', 'opened 3 days ago'."""
+    try:
+        age = (today - date.fromisoformat(created_at[:10])).days
+    except ValueError:
+        return ""
+    return "opened today" if age <= 0 else f"opened {age} day{'s' if age > 1 else ''} ago"
+
+
+@st.dialog("Add Task", width="medium", on_dismiss=close_dialog)
+def add_task_dialog():
+    """A3: a new feature (described in words) or an open issue nobody has yet, then the analysis."""
+    st.caption("Tell your team what you're about to change. Impact Map checks it against everyone else's work first.")
+    kind = st.segmented_control("Kind", ["New feature", "Claim an issue"], default="New feature",
+                                required=True, key="task_kind", label_visibility="collapsed", width="stretch")
+    issue, text = None, ""
+    if kind == "New feature":
+        text = st.text_area("Describe the change", placeholder="e.g. Add password reset by email",
+                            key="task_text").strip()
+        st.caption("AI predicts which files you'll change and marks who you collide with on the timeline. "
+                   "Only you can see this card.")
+        missing = "" if text else "Describe the change first."
+    else:
+        free = [i for i in issues if not others_on(i["number"])]
+        query = st.text_input("Pick an unclaimed issue", placeholder="Search titles or type #number",
+                              key="task_query").strip().lower().lstrip("#")
+        found = [i for i in free if not query or query == str(i["number"]) or query in i["title"].lower()]
+        if not github.parse_url(repo_input):
+            st.info("Issues come from GitHub: open the repository by its GitHub URL to claim one.")
+        elif not free:
+            st.info("Every open issue is taken (claimed, assigned or has a branch).")
+        elif not found:
+            st.info("No unclaimed issue matches.")
+        by_number = {i["number"]: i for i in found[:MAX_ISSUE_CHOICES]}
+        today = date.today()
+        picked = by_number and st.radio(
+            "Issue", list(by_number), index=None, key="task_issue", label_visibility="collapsed",
+            format_func=lambda n: f"#{n} {short(by_number[n]['title'], 70)}",
+            captions=[" · ".join(x for x in (", ".join(i.get("labels", [])), opened(i.get("created_at", ""), today))
+                                 if x) for i in by_number.values()])
+        if len(found) > MAX_ISSUE_CHOICES:
+            st.caption(f"… and {len(found) - MAX_ISSUE_CHOICES} more: search to find them.")
+        st.caption("Next, we predict the files you'll change. You can edit the list, check overlaps and read "
+                   "the comment before it's posted to the issue and you're assigned.")
+        issue = by_number.get(picked) if picked else None
+        if issue:
+            text = f"#{issue['number']} {issue['title']}"
+        missing = "" if issue else "Pick an issue first."
+    provider, warning = default_provider()
+    if warning:
+        st.warning(warning)
+    no_key = not mock.enabled() and not available_providers
+    if no_key:
+        st.warning("Missing API key: set `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` in the project root `.env`, "
+                   "then restart Streamlit.")
+    with st.container(horizontal=True, horizontal_alignment="right"):
+        if st.button("Cancel"):
+            close_dialog()
+            st.rerun()
+        go = st.button("Analyze" if kind == "New feature" else "Next: predict files", type="primary",
+                       icon=":material/arrow_forward:", icon_position="right", disabled=no_key)
+    # Not disabled while empty: a text area sends its text only when it loses focus, so the click
+    # that does that would hit a disabled button and be lost.
+    if go and missing:
+        st.error(missing)
+    elif go:
+        try:
+            st.session_state["intention"] = analyze_intention(text, issue, provider)
+        except AnalysisError as e:
+            st.error(str(e))
+            return
+        for key in ("task_text", "task_query", "task_issue"):
+            st.session_state.pop(key, None)
+        close_dialog()
+        st.rerun()
+
+
+posted = st.session_state.pop("claim_posted", None)
+if posted:
+    st.success(f"Claimed #{posted[0]}: {posted[1]}")
+    for w in posted[2]:
+        st.warning(w)
+
+
+def roles_and_mine(all_bars, today):
+    """(bars with my task, {card id: (role, badge)}) for the timeline, from `hits`."""
+    by_id = {c.id: c for c in cards}
+    roles = {}
+    for card_id, (level, _) in hits.items():
+        if mine.issue and by_id[card_id].issue == mine.issue:
+            roles[card_id] = ("same", "Same issue")
+        elif level == "direct":
+            roles[card_id] = ("same", "Same files")
+        else:
+            roles[card_id] = ("imports", "Imports yours")
+    count = f"{len(my_files)} file{'s' if len(my_files) != 1 else ''} predicted"
+    if mine.kind == "draft":
+        title = f"#{mine.issue} {mine.title}" if mine.issue else short(mine.title, 80)
+        sub = ("claim · " if mine.issue else "new feature · ") + count
+        all_bars = timeline.with_mine(all_bars, timeline.my_bar(title, sub, me or "me", today), order=row_order)
+        roles["draft"] = ("mine", "You · planned")
+    else:
+        roles[mine.id] = ("mine", "You")
+    return all_bars, roles
+
+
+def summary_bar(all_bars, roles):
+    """A4: my task, how many cards collide with it, and what to do next."""
+    same = sum(r == "same" for r, _ in roles.values())
+    near = sum(r == "imports" for r, _ in roles.values())
+    rest = len(all_bars) - len(roles)
+    name = f"#{mine.issue} {mine.title}" if mine.issue and mine.kind == "draft" else (
+        mine.title if mine.kind == "draft" else f"{diagram.work_label(mine)} {mine.title}")
+    pills = "".join(f'<span class="im-pill im-{cls}">{n} {label}</span>' for n, cls, label in (
+        (same, "same", "edit the same files" if same != 1 else "edits the same files"),
+        (near, "near", "import your files" if near != 1 else "imports your files")) if n)
+    edited = intent.get("files") is not None
+    files = f"{len(my_files)} file{'s' if len(my_files) != 1 else ''} " + ("(your list)" if edited else "predicted")
+    text_col, buttons_col = st.columns([3, 2], vertical_alignment="center")
+    text_col.html(
+        f'<div class="im-summary"><span class="im-ok">check_circle</span>'
+        f'<b>{escape(short(name, 60))}</b><span class="im-muted">· {files}</span>{pills}'
+        + (f'<span class="im-muted">{rest} unrelated, dimmed</span>' if rest else "") + '</div>'
+        + (f'<div class="im-source">You edited the list the {escape(source_label())} suggested.</div>' if edited else
+         f'<div class="im-source">Files from {escape(source_label())}. They are guesses: check them before acting.</div>'))
+    issue, comment_id = claimable_issue()
+    with buttons_col.container(horizontal=True, horizontal_alignment="right", vertical_alignment="center"):
+        if mine.kind == "draft":
+            st.button("Edit file list", on_click=open_dialog, args=("edit_files",))
+        if issue:
+            label = f"Update claim #{issue['number']}" if comment_id else f"Review & claim #{issue['number']}"
+            st.button(label, type="primary", on_click=open_dialog, args=("claim",))
+        if st.button("Clear", icon=":material/close:", help="Remove your task from the timeline", key="clear_task"):
+            del st.session_state["intention"]
+            st.rerun()
+    for w in intent["warnings"] + (report.warnings if report else []):
+        st.warning(w)
+    if report and report.empty:
+        st.error("**No affected files found.** The analysis did not pick any file, so there is "
+                 "nothing to compare with other people's work. Next steps:\n\n"
+                 + "\n".join(f"- {step}" for step in next_steps(report)))
+
+
+def teammates_news(done_items):
+    """Card ids to make glow: PLAN.md tasks a teammate just started or merged, each also announced
+    with a toast (live.py, the same as on the Plan view). A started task glows on its branch or
+    claim card; a merged one on its finished bar."""
+    tasks = plan_tasks(repo, base, heads)
+    live.watch(repo)
+    if not tasks:
+        return set()
+    recent = live.changes(tasks, plan.statuses(repo, base, tasks, prs), (repo, base))
+    fresh = {c.id for c in cards if (t := timeline.plan_task(c, tasks)) and t.id in recent}
+    merged = {t.branch for t in tasks if recent.get(t.id) == "merged" and t.branch}
+    return fresh | {i["id"] for i in done_items if i.get("branch") in merged}
+
+
+if view == "Timeline":
+    today = date.today()
+    first_commit = repo_scan.commit_dates(repo, [c.commits[0] for c in cards if c.commits])
+    # The row order the user dragged the cards into: this browser session only, per repository.
+    row_order = st.session_state.setdefault("timeline_order", {}).get(repo_input, ())
+    bars = timeline.bars(cards, today, first_commit, plan_tasks(repo, base, heads),
+                         {i["number"]: i["title"] for i in issues}, order=row_order)
+    in_progress = len(bars)
+    since = today - timedelta(days=timeline.HISTORY_DAYS)
+    done_items, done_warnings = finished_work(repo_input, repo, base, since.isoformat(), token_id, heads)
+    past = timeline.past_bars(done_items, today, plan_tasks(repo, base, heads))
+    roles = None
+    if mine:                     # my task takes a row before finished work fills the free space
+        bars, roles = roles_and_mine(bars, today)
+    bars = timeline.with_past(bars, past, today)
+    fresh = teammates_news(done_items)
+    repo_slot.html(f'<div class="im-repo" title="{escape(repo_input)}">{escape(repo_name)}'
+                   f'<span>· {in_progress} items in progress</span></div>')
+    keys = timeline.role_legend() if roles is not None else timeline.legend({b.kind for b in bars})
+    legend_slot.html(timeline.STYLE + f'<div style="text-align:right">{keys}</div>')
+    for w in repo_warnings + team_warnings + done_warnings:
+        st.warning(w)
+    if mine:
+        with st.container(key="im_summary"):
+            summary_bar([b for b in bars if b.kind not in timeline.PAST_KINDS], roles)
+    board = timeline_board(key="timeline", data={"html": timeline.html(bars, today, roles, fresh)},
+                           on_clicked_change=lambda: None, on_moved_change=lambda: None)
+    if board.moved:              # a card dropped in another place: it goes there (already done on screen)
+        st.session_state["timeline_order"][repo_input] = timeline.move(
+            bars, board.moved.get("id"), board.moved.get("index"))
+        st.rerun()
+    # A click on my own task edits its files; on any other card, shows that card.
+    clicked = clicked_past = None
+    if board.clicked == "draft" and mine and mine.kind == "draft":
+        open_dialog("edit_files")
+    elif board.clicked:
+        clicked = next((c for c in cards if c.id == board.clicked), None)
+        clicked_past = next((b for b in past if b.card_id == board.clicked), None)
+    dialog = None if clicked or clicked_past else st.session_state.get("dialog")
+    claim_issue, comment_id = claimable_issue()
+    if dialog == "add_task":
+        add_task_dialog()
+    elif dialog == "edit_files" and mine and mine.kind == "draft":
+        edit_files_dialog()
+    elif dialog == "claim" and claim_issue:
+        claim_dialog(claim_issue, my_files, comment_id=comment_id)
+    else:
+        close_dialog()          # a card was clicked, or its task was cleared or claimed meanwhile
+        if clicked:
+            card_dialog(clicked, next((b for b in bars if b.card_id == clicked.id), None))
+        elif clicked_past:
+            past_dialog(clicked_past)
+    st.stop()
+
+
+st.subheader("Who is working on what")
+for w in team_warnings:
+    st.warning(w)
+elements, height = diagram.elements(main_commits, cards, commit_info, mine=mine.id if mine else None, hits=hits)
+selection = team_diagram(key="team_diagram",
+                         data={"elements": elements, "height": height, "scope": repo_input,
+                               "selected": st.session_state.get("team_diagram", {}).get("selected")},
+                         default={"selected": None}, on_selected_change=lambda: None)
+if mine:
+    st.caption("Your intention is on the top row. Red = edits the same files as you; amber = edits files "
+               "that import yours; everything else is dimmed. Hover for details, click a card to see it "
+               "below, double-click to open it on GitHub. Drag to move, scroll to zoom.")
+else:
+    st.caption("Blue = open PR, teal = branch, purple dashed = claimed issue not started, grey dashed = "
+               "assigned issue. Describe what you want to do above to see whose work you would collide "
+               "with. Drag to move, scroll to zoom, hover for details.")
+
+
 def show_intention():
     st.divider()
     st.subheader("Your intention")
@@ -527,14 +1006,11 @@ def show_intention():
     if report:
         for w in intent["warnings"] + report.warnings:
             st.warning(w)
-        label = {"ai": f"AI ({report.provider} · {report.model})", "mock": "MOCK data (AI not called)"}.get(
-            report.source, "keyword matching (not AI)")
-        st.info(f"Predicted files come from **{label}**. They are guesses: check them before acting.")
+        st.info(f"Predicted files come from **{source_label()}**. They are guesses: check them before acting.")
     elif mine.kind != "draft":
-        where = "your branch" if mine.commits else f"the claim comment on #{mine.issue}"
-        st.caption(f"Files from {where}.")
+        st.caption(f"Files from {source_label()}.")
     elif my_files:
-        st.caption(f"Files from other people's work on #{mine.issue} (no AI call).")
+        st.caption(f"Files from {source_label()}.")
     by_id = {c.id: c for c in cards}
     # Someone else on my issue first, then same files, then files that import mine.
     ordered = sorted(hits.items(), key=lambda kv: (not (mine.issue and by_id[kv[0]].issue == mine.issue),
@@ -557,26 +1033,23 @@ def show_intention():
                  + "\n".join(f"- {step}" for step in next_steps(report)))
     elif not hits:
         st.success("Nobody else is working on these files or on files that import them.")
-    if report and not report.empty:
+    if report and not report.empty and intent.get("files") is None:
         st.html(affected_table(report.rows), unsafe_allow_javascript=True)
     else:
         st.markdown("\n".join(f"- `{f}`" for f in my_files))
 
-    issue = next((i for i in issues if i["number"] == intent["issue"]), None)
+    issue, comment_id = claimable_issue()
     claim_col, plan_col, clear_col = st.columns(3, width=540)
     if my_files:
         plan_col.button("Plan this task", on_click=plan_on_plan_view,
                         args=(mine.title, my_files, intent["issue"], planned_files_source()),
                         help="Opens the Plan view with this task and its files filled in, to pick dates "
                              "and add it to the plan. Nothing is saved yet.")
-    # Claiming is offered only while nobody else has the issue and I have not started a branch;
-    # my existing claim comment is edited in place, never posted twice.
-    if issue and not others_on(issue["number"]) and mine.kind in ("draft", "planned") \
-            and github.parse_url(repo_input):
+    if issue:
         n = issue["number"]
-        if mine.kind == "planned":
+        if comment_id:
             if claim_col.button(f"Update claim #{n}"):
-                claim_dialog(issue, my_files, comment_id=claims[n].comment_id)
+                claim_dialog(issue, my_files, comment_id=comment_id)
         elif claim_col.button(f"Claim #{n}", type="primary"):
             claim_dialog(issue, my_files)
     if clear_col.button("Clear"):
@@ -584,33 +1057,10 @@ def show_intention():
         st.rerun()
 
 
-def show_card(card):
-    st.divider()
-    # Titles come from other people's PRs and issues: shown as plain text, not markdown.
-    st.text(f"{diagram.work_label(card)}  {card.title}")
-    if card.url.startswith("https://github.com/"):
-        st.markdown(f"[Open on GitHub ↗]({card.url})")
-    st.caption(f"{card.author} · {diagram.STATUS[card.kind]}"
-               + (f" · issue #{card.issue}" if card.issue else "")
-               + (f" · claimed {card.since[:10]}" if card.since else ""))
-    if card.id in hits:
-        text = diagram.hit_text(*hits[card.id])
-        st.warning(text[0].upper() + text[1:])
-    if card.files:
-        st.markdown("\n".join(f"- `{f}`" for f in card.files))
-    elif card.kind == "unknown":
-        st.info("Assigned, but nobody has listed the files yet: no claim comment and no commits.")
-
-
-posted = st.session_state.pop("claim_posted", None)
-if posted:
-    st.success(f"Claimed #{posted[0]}: {posted[1]}")
-    for w in posted[2]:
-        st.warning(w)
-
 if intent and mine:
     show_intention()
 # The clicked card, if it is not my own.
 clicked = next((c for c in cards if c.id == selection.selected), None)
 if clicked is not None and clicked is not mine:
-    show_card(clicked)
+    st.divider()
+    card_details(clicked)

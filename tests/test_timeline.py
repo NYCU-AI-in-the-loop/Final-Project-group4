@@ -200,7 +200,8 @@ def test_initials():
 def test_style_blocks_hold_nothing_that_looks_like_a_tag():
     """st.html's sanitizer drops a whole style block when its text contains something like a tag."""
     import re
-    for css in (timeline.CSS, timeline.STYLE):
+    from impactmap import layout
+    for css in (layout.CSS, timeline.CSS, timeline.STYLE):
         inner = css.strip().removeprefix("<style>").removesuffix("</style>")
         assert not re.search(r"<[/\w!]", inner)
 

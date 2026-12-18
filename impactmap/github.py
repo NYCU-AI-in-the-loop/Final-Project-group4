@@ -81,7 +81,9 @@ def open_issues(owner, name):
     """Open issues (not PRs: the issues API lists both) with their assignees' logins."""
     return [{"number": i["number"], "title": i["title"], "login": i["user"]["login"],
              "assignees": [a["login"] for a in i["assignees"]], "comments": i["comments"],
-             "url": i["html_url"], "body": i["body"] or ""}
+             "url": i["html_url"], "body": i["body"] or "",
+             "labels": [l["name"] for l in i.get("labels") or [] if isinstance(l, dict)],
+             "created_at": i.get("created_at") or ""}
             for i in api(f"/repos/{owner}/{name}/issues?state=open&per_page=100")
             if "pull_request" not in i]
 

@@ -1,0 +1,118 @@
+"""Page chrome shared by every screen: the dark styling, the top bar and the start page's text.
+
+Colors follow the UI reference in UI_ref/ (dark surface, cyan accent); .streamlit/config.toml
+sets the same theme for Streamlit's own widgets.
+"""
+from urllib.parse import quote
+
+ACCENT = "#67d4f5"
+
+# A branch icon as an image: st.html removes inline <svg>, but keeps <img> with a data URI.
+_LOGO_SVG = ('<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" '
+             f'stroke="{ACCENT}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
+             '<circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="9" r="2"/>'
+             '<path d="M6 7v10"/><path d="M18 11c0 4-6 3-12 6"/></svg>')
+LOGO = f'<img class="im-logo" alt="" src="data:image/svg+xml,{quote(_LOGO_SVG)}">'
+
+BRAND = f'<div class="im-brand">{LOGO}<span class="im-brand-name">Impact Map</span></div>'
+
+HERO = ('<div class="im-hero"><div class="im-h1">End your merge conflicts</div>'
+        '<p>Reads unmerged branches, open PRs and claimed issues, and flags the work that may collide '
+        'with yours.</p></div>')
+
+TOKEN_HELP = ("Optional for public repos. Required for private repos and for claiming issues. Use a "
+              "fine-grained token with Issues: Read and write and Pull requests: Read-only. It stays in "
+              "this browser session: never saved, never put in the page address.")
+
+# Nothing that looks like a tag may appear inside this text, not even in a comment: st.html's
+# sanitizer then drops the whole style block.
+CSS = """
+<style>
+/* Streamlit's own top bar is replaced by ours, which stays fixed at the top of the window. */
+header[data-testid="stHeader"] { display: none; }
+[data-testid="stMainBlockContainer"] { padding-top: 6rem; }
+.st-key-im_header { position: fixed; top: 0; left: 0; right: 0; z-index: 999990; min-height: 64px;
+  padding: 0 2rem; justify-content: center; background: #0e121a; border-bottom: 1px solid #1f2532; }
+/* The name takes only the room it needs, so the tabs sit just to its right. */
+.st-key-im_header [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:first-child {
+  flex: 0 0 auto; width: auto; min-width: 0; margin-right: 2.5rem; }
+/* The views in the top bar are tabs, as in UI_ref A2: no box, the open one in the accent color and
+   underlined along the bottom edge of the bar. Each tab is as tall as the bar, so its text is centered. */
+.st-key-im_header [role="radiogroup"] { gap: 8px; border: 0; background: transparent; }
+.st-key-im_header [role="radiogroup"] button { height: 64px; padding: 0 12px; border: 0; border-radius: 0;
+  background: transparent; color: #9aa4b2; box-shadow: none; }
+.st-key-im_header [role="radiogroup"] button:hover { color: #e6edf3; background: transparent; }
+.st-key-im_header [role="radiogroup"] button[aria-checked="true"],
+.st-key-im_header [role="radiogroup"] button[aria-checked="true"]:hover { color: #67d4f5;
+  background: transparent; box-shadow: inset 0 -2px 0 #67d4f5; }
+.st-key-im_header [role="radiogroup"] button p { font-size: 17px; font-weight: 600; display: flex;
+  align-items: center; gap: 8px; }
+/* An icon before each tab, in the order Timeline, Plan, Analyze, from Streamlit's own icon font. */
+.st-key-im_header [role="radiogroup"] button p::before { font: 400 21px "Material Symbols Rounded";
+  -webkit-font-feature-settings: "liga"; font-feature-settings: "liga"; }
+.st-key-im_header [role="radiogroup"] button:nth-child(1) p::before { content: "view_timeline"; }
+.st-key-im_header [role="radiogroup"] button:nth-child(2) p::before { content: "calendar_month"; }
+.st-key-im_header [role="radiogroup"] button:nth-child(3) p::before { content: "manage_search"; }
+/* The two kinds of task in Add Task (UI_ref A3): the chosen one filled with the accent color. */
+.st-key-task_kind [role="radiogroup"] { width: 100%; padding: 4px; gap: 4px; border: 1px solid #262d3a;
+  border-radius: 10px; background: #0e121a; }
+.st-key-task_kind [role="radiogroup"] button { flex: 1; height: 40px; border: 0; border-radius: 7px;
+  background: transparent; color: #e6edf3; box-shadow: none; }
+.st-key-task_kind [role="radiogroup"] button[aria-checked="true"],
+.st-key-task_kind [role="radiogroup"] button[aria-checked="true"]:hover { background: #67d4f5; color: #0b1220; }
+.st-key-task_kind [role="radiogroup"] button p { font-weight: 600; display: flex; align-items: center; gap: 6px; }
+.st-key-task_kind [role="radiogroup"] button p::before { font: 400 18px "Material Symbols Rounded";
+  -webkit-font-feature-settings: "liga"; font-feature-settings: "liga"; }
+.st-key-task_kind [role="radiogroup"] button:nth-child(1) p::before { content: "add"; }
+.st-key-task_kind [role="radiogroup"] button:nth-child(2) p::before { content: "task_alt"; }
+/* Next to Add Task: the buttons that move the timeline (timeline.NAV), as tall as Add Task. */
+.im-nav { display: flex; gap: 6px; }
+.im-nav button { height: 2.5rem; min-width: 2.5rem; padding: 0 10px; border: 1px solid #262d3a;
+  border-radius: 8px; background: #161b24; color: #c3cad5; cursor: pointer;
+  font: 400 22px "Material Symbols Rounded"; -webkit-font-feature-settings: "liga";
+  font-feature-settings: "liga"; display: inline-flex; align-items: center; justify-content: center; }
+.im-nav button.im-nav-today { font: 600 15px ui-sans-serif, system-ui, -apple-system, sans-serif; }
+.im-nav button:hover { border-color: #3b4558; color: #e6edf3; }
+.st-key-add_task_button button { min-width: 9rem; }
+/* Add Task keeps Streamlit's 40px height but has larger text and icon, less padding, and its
+   content centered top to bottom. */
+.st-key-add_task_button button { height: 2.5rem; min-height: 2.5rem; padding: 0 0.5rem; display: flex;
+  align-items: center; justify-content: center; gap: 6px; }
+.st-key-add_task_button button > div { display: flex; align-items: center; gap: 6px; }
+.st-key-add_task_button button p { font-size: 17px; font-weight: 600; line-height: 1; margin: 0; }
+/* The icon font draws its symbols a little above the middle of their box, so centered boxes still
+   leave the icon above the text; translateY moves only the drawing down (raise it for more). */
+.st-key-add_task_button button [data-testid="stIconMaterial"] { font-size: 24px; line-height: 1;
+  display: inline-flex; align-items: center; height: 24px; transform: translateY(2px); }
+.im-brand { display: flex; align-items: center; gap: 10px; }
+.im-logo { width: 22px; height: 22px; }
+.im-brand-name { font-weight: 700; font-size: 17px; }
+/* HOME and GitHub in the top bar read as links, not buttons. */
+.st-key-nav_home button, .st-key-nav_github a { background: transparent; border: 0; box-shadow: none;
+  color: #c9d1db; padding: 0 6px; min-height: 0; }
+.st-key-nav_home button:hover, .st-key-nav_github a:hover { color: #fff; background: transparent; }
+.im-hero { margin: 14vh 0 28px; }
+/* A div, not a heading: Streamlit gives headings its own spacing and a link icon. */
+.im-hero .im-h1 { font-size: 2.6rem; font-weight: 800; line-height: 1.2; margin: 0 0 14px; }
+.im-hero p { color: #b6bfcc; font-size: 1.1rem; margin: 0; }
+.im-repo { font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; color: #e6edf3; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; }
+.im-repo span { font-family: ui-sans-serif, system-ui, sans-serif; color: #9aa4b2; margin-left: 8px; }
+
+/* Toasts (teammates starting or merging work, impactmap/live.py) open below the top bar and the
+   Add Task row, not over their buttons. */
+[data-testid="stToastContainer"] { top: 150px !important; }
+/* A4: the band above the timeline that sums up my task and what it collides with. */
+.st-key-im_summary { background: #121722; border: 1px solid #1f2532; border-radius: 10px;
+  padding: 10px 16px; }
+.im-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; font-size: 15px;
+  color: #e6edf3; }
+.im-ok { font: 400 20px "Material Symbols Rounded"; color: #67d4f5; }
+.im-muted { color: #9aa4b2; }
+.im-pill { padding: 2px 10px; border-radius: 6px; font-size: 13px; font-weight: 600; }
+.im-pill.im-same { background: #4a1d22; color: #fca5a5; }
+.im-pill.im-near { background: #4a3d0c; color: #fde047; }
+.im-source { margin-top: 4px; color: #7d8696; font-size: 12.5px; }
+</style>
+"""
+
