@@ -24,6 +24,9 @@ load_dotenv(Path(__file__).resolve().parent / ".env")
 
 # IMPACTMAP_REPO fills in the start page's box (a demo); IMPACTMAP_BASE picks the base branch.
 DEMO_REPO = os.getenv("IMPACTMAP_REPO", "")
+# IMPACTMAP_GITHUB_ONLY=1 on a shared server: only GitHub URLs open. A folder path would open a clone
+# on the server without asking GitHub, e.g. a private repository another visitor opened with a token.
+GITHUB_ONLY = os.getenv("IMPACTMAP_GITHUB_ONLY", "").strip().lower() in {"1", "true", "yes", "on"}
 EXAMPLE_REPO = "https://github.com/fastapi/full-stack-fastapi-template"
 
 
@@ -45,6 +48,8 @@ def load_repo(text, token_id, fetch=0):
     if github.parse_url(text):
         path, prs, warnings = github.prepare(text)
         return str(path), prs, warnings
+    if GITHUB_ONLY:
+        raise ValueError(f"{text} is not a GitHub URL like https://github.com/owner/repo")
     if not Path(text).is_dir():
         raise ValueError(f"{text} is neither a GitHub URL nor a local directory")
     return text, [], []
@@ -296,7 +301,7 @@ def start_page():
         with st.form("start", border=False):
             url = st.text_input("GitHub repository URL", value=st.query_params.get("repo") or DEMO_REPO,
                                 placeholder="https://github.com/owner/repo",
-                                help="Or the path of a local clone; run `git fetch` there first.")
+                                help=None if GITHUB_ONLY else "Or the path of a local clone; run `git fetch` there first.")
             from_env = os.getenv("GITHUB_TOKEN", "").strip()
             typed = st.text_input("GitHub token", type="password",
                                   placeholder="Using GITHUB_TOKEN from .env" if from_env else "github_pat_…")

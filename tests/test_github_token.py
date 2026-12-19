@@ -63,3 +63,25 @@ def test_every_dialog_sets_the_session_token_first():
     for f in dialogs:
         body = [s for s in f.body if not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant))]
         assert ast.unparse(body[0]) == "use_session_token()", f.name
+
+
+def test_a_shared_server_opens_github_urls_only(monkeypatch):
+    """IMPACTMAP_GITHUB_ONLY=1: a folder path is refused, so nobody opens a clone on the server
+    (e.g. a private one another visitor opened with a token) without GitHub checking access."""
+    from pathlib import Path
+    from streamlit.testing.v1 import AppTest
+    root = str(Path(__file__).resolve().parent.parent)            # a git repository on this machine
+
+    monkeypatch.setenv("IMPACTMAP_MOCK", "1")
+    monkeypatch.setenv("IMPACTMAP_GITHUB_ONLY", "1")
+    app = AppTest.from_file("../app.py", default_timeout=30)
+    app.session_state["repo"] = root                              # as if typed on the start page
+    app.run()
+    assert not app.exception
+    assert any("is not a GitHub URL" in e.value for e in app.error)
+
+    monkeypatch.setenv("IMPACTMAP_GITHUB_ONLY", "0")              # local use: the folder opens
+    app = AppTest.from_file("../app.py", default_timeout=30)
+    app.session_state["repo"] = root
+    app.run()
+    assert not app.exception and not app.error
