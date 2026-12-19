@@ -401,5 +401,6 @@ Checked: 49 tests pass; headless AppTest in mock mode: submitting the form rende
 
 1. 「部署前再做最後的檢查……檢查網站上會不會有任何資安漏洞」→ AI ran the demo repository with a real Haiku key and found that the URL box also opens a folder on the server, e.g. another visitor's private clone under `repos/`, without GitHub checking access.
 2. 「先修再部署」→ `IMPACTMAP_GITHUB_ONLY=1` (set only on the server) refuses folder paths; local use is unchanged.
+3. 「隊友有找到問題，說明問題並做出修正」(kiki0518's review) → README's `.env` example lists the flag and says when to set it.
 
 **Checked:** 197 tests pass (1 new; it fails without the fix). On the page, `repos/RightWay1212__tools-ai-text-to-chart` opened the timeline before the fix and shows an error after.

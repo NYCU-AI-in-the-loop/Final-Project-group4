@@ -116,8 +116,13 @@ OPENAI_MODEL=gpt-6-luna
 ANTHROPIC_API_KEY=your-anthropic-api-key
 ANTHROPIC_MODEL=claude-haiku-5-5
 IMPACTMAP_MOCK=0
+IMPACTMAP_GITHUB_ONLY=0
 GITHUB_TOKEN=
 ```
+
+Set `IMPACTMAP_GITHUB_ONLY=1` when the app runs on a shared server (e.g. Streamlit Cloud secrets).
+The start page then opens GitHub URLs only, never a folder on the server, which would skip GitHub's
+access check. Leave it at `0` on your own machine to open local clones.
 
 Create OpenAI keys at https://platform.openai.com/api-keys and Claude keys in
 https://platform.claude.com/ under API Keys. The provider you use needs API access/credits.
