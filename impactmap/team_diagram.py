@@ -25,8 +25,9 @@ team_diagram = st.components.v2.component(
         .im-board { position: relative; border-radius: 12px; overflow: hidden;
             background-color: #1b1d23; border: 1px solid #2c2f38;
             --dot: rgba(255, 255, 255, 0.09); }
-        /* A whiteboard: most of the window by default, the whole screen in full-screen mode. */
-        .im-diagram { width: 100%; height: max(520px, 75vh); cursor: grab;
+        /* As tall as its rows need (--rows-height, from diagram.elements(), 320 to 620px), so a few
+           cards do not sit on an empty board; the whole screen in full-screen mode. */
+        .im-diagram { width: 100%; height: var(--rows-height, 520px); cursor: grab;
             background-image: radial-gradient(var(--dot) 1.2px, transparent 1.2px);
             background-size: 22px 22px; }
         .im-diagram:active { cursor: grabbing; }

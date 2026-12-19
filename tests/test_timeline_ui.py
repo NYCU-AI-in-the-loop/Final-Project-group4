@@ -99,3 +99,41 @@ def test_a_teammate_starting_or_merging_a_planned_task_is_announced_on_the_timel
     assert any('started T5 Email a receipt after payment' in t for t in toasts)
     app.run()
     assert not app.toast                       # announced once
+
+
+def test_analyze_view_scrolls_to_the_results_once(app):
+    app.session_state['view'] = 'Analyze'
+    app.run()
+    assert 'scrollIntoView' not in html_text(app)
+    next(t for t in app.text_area if t.label == 'What do you want to do?').input('Let a cart hold a gift note')
+    button(app, 'Analyze').click().run()
+    assert not app.exception and app.asked == ['Let a cart hold a gift note']
+    assert 'scrollIntoView' in html_text(app)
+    app.run()                                       # any later rerun, e.g. a click on the graph
+    assert 'scrollIntoView' not in html_text(app)
+
+
+def test_analyze_view_summary_says_whom_to_wait_for(app):
+    app.session_state['view'] = 'Analyze'
+    app.run()
+    next(t for t in app.text_area if t.label == 'What do you want to do?').input('Let a cart hold a gift note')
+    button(app, 'Analyze').click().run()
+    assert not app.exception
+    summary = "\n".join(m.value for m in app.markdown)
+    # shop/cart.py is in alice's T2 (PLAN.md, due tomorrow), whose branch is already started.
+    assert 'collides with 1 piece of other work: Alice Chen (`feat/2-coupon-codes`).' in summary
+    assert "**After** alice's T2 (due 12/18) is merged: `shop/cart.py`." in summary
+    assert 'Or start now on top of `feat/2-coupon-codes`.' in summary
+
+
+def test_add_task_scrolls_to_its_summary_once(app):
+    assert 'scrollIntoView' not in html_text(app)
+    button(app, 'Add Task').click().run()
+    next(t for t in app.text_area if t.label == 'Describe the change').input('Let a cart hold a gift note').run()
+    button(app, 'Analyze').click().run()
+    assert not app.exception
+    assert [h.value for h in app.subheader] == ['Summary']
+    assert "**After** alice's T2 (due 12/18) is merged: `shop/cart.py`." in "\n".join(m.value for m in app.markdown)
+    assert 'scrollIntoView' in html_text(app)
+    app.run()
+    assert 'scrollIntoView' not in html_text(app)

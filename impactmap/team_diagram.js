@@ -117,7 +117,8 @@ export default function(component) {
     const box = parentElement.querySelector('.im-diagram');
     const tip = parentElement.querySelector('.im-tip');
     const level = parentElement.querySelector('.im-level');
-    box.style.minHeight = `${data.height}px`;   // tall enough for the rows; CSS makes it a big board
+    // A CSS variable, not an inline height: full-screen mode's CSS must still win.
+    box.style.setProperty('--rows-height', `${data.height}px`);
     memory = (window.imDiagramMemory[data.scope] ??= { viewport: null, moved: {} });
     let cy = null;
     let cancelled = false;

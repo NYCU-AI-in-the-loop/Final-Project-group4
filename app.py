@@ -12,7 +12,7 @@ from dotenv import load_dotenv
 import os
 
 from impactmap import claims as claim_comments, diagram, github, identity, intention, layout, plan, repo_scan, mock
-from impactmap import live, timeline
+from impactmap import briefing, live, timeline
 from impactmap.timeline_board import timeline_board
 from impactmap.analyze import analyze, for_user, next_steps
 from impactmap.predictor import OffTopic, resolve_model, KEY_NAMES
@@ -437,6 +437,20 @@ if view == "Plan":
     st.stop()
 
 ISSUE_TEXT_LIMIT = 4000   # characters of an issue sent to the AI
+# After every analysis (Analyze, or Add Task on the timeline) the page scrolls to its Summary, the
+# first of the results: the form and the open issues above it can fill the screen, and nothing
+# showed that the analysis had finished.
+RESULTS_ANCHOR = "summary"
+# scroll-margin-top keeps the heading below our fixed top bar (64px, layout.CSS).
+SCROLL_JS = f"""
+<script>
+const target = document.getElementById("{RESULTS_ANCHOR}");
+if (target) {{
+  target.style.scrollMarginTop = "80px";
+  target.scrollIntoView({{behavior: "smooth", block: "start"}});
+}}
+</script>
+"""
 MAX_ISSUE_HINTS = 6
 MAX_ISSUE_CHOICES = 8     # issues listed in Add Task; the search box finds the others
 
@@ -620,6 +634,7 @@ if view == "Analyze":
         except AnalysisError as e:
             st.error(str(e))
             st.stop()
+        st.session_state["scroll_to_results"] = True
 
 # My intention (kept in this browser session only, never posted) and what collides with it.
 intent = st.session_state.get("intention")
@@ -894,6 +909,7 @@ def add_task_dialog():
             return
         for key in ("task_text", "task_query", "task_issue"):
             st.session_state.pop(key, None)
+        st.session_state["scroll_to_results"] = True
         close_dialog()
         st.rerun()
 
@@ -978,6 +994,45 @@ def teammates_news(done_items):
     return fresh | {i["id"] for i in done_items if i.get("branch") in merged}
 
 
+def briefing_lines(files, collisions, issue):
+    """The summary's lines, with PLAN.md's tasks and their status from git (none without a PLAN.md)."""
+    tasks = plan_tasks(repo, base, heads)
+    try:
+        status = plan.statuses(repo, base, tasks, prs) if tasks else {}
+    except RuntimeError:
+        tasks, status = [], {}
+    return briefing.lines(files, collisions, tasks, status, date.today(), issue=issue)
+
+
+def collisions_in_order():
+    """[(card, level, shared files)]: someone else on my issue first, then same files, then importers."""
+    by_id = {c.id: c for c in cards}
+    ordered = sorted(hits.items(), key=lambda kv: (not (mine.issue and by_id[kv[0]].issue == mine.issue),
+                                                   kv[1][0] != "direct"))
+    return [(by_id[card_id], level, shared) for card_id, (level, shared) in ordered]
+
+
+def show_summary():
+    """The Summary heading and box, first of the results on both views: what my task collides with
+    and when I can start. Written from git and PLAN.md, never by the model."""
+    st.subheader("Summary", anchor=RESULTS_ANCHOR)
+    with st.container(border=True):
+        if report and report.empty:
+            st.markdown("The analysis found no files, so there is nothing to compare with other people's "
+                        "work. See the next steps below.")
+        elif not my_files:
+            st.markdown("Your work lists no files yet, so there is nothing to compare with other people's work.")
+        else:
+            st.markdown("\n".join(briefing_lines(my_files, collisions_in_order(), mine.issue)))
+
+
+def scroll_to_summary():
+    """Right after an analysis only: later reruns (a click, a drag) leave the page where it is.
+    Called last, once everything is drawn, so the heading is where it will stay."""
+    if st.session_state.pop("scroll_to_results", False) and intent and mine:
+        st.html(SCROLL_JS, unsafe_allow_javascript=True)
+
+
 if view == "Timeline":
     today = date.today()
     first_commit = repo_scan.commit_dates(repo, [c.commits[0] for c in cards if c.commits])
@@ -1004,6 +1059,7 @@ if view == "Timeline":
     if mine:
         with st.container(key="im_summary"):
             summary_bar([b for b in bars if b.kind not in timeline.PAST_KINDS], roles)
+        show_summary()
     board = timeline_board(key="timeline", data={"html": timeline.html(bars, today, roles, fresh)},
                            on_clicked_change=lambda: None, on_moved_change=lambda: None)
     done_loading()               # the whole timeline is drawn: show it at once
@@ -1032,10 +1088,14 @@ if view == "Timeline":
             card_dialog(clicked, next((b for b in bars if b.card_id == clicked.id), None))
         elif clicked_past:
             past_dialog(clicked_past)
+    scroll_to_summary()
     st.stop()
 
 
 done_loading()
+# The summary comes first, above the graph: what my change collides with and when I can start.
+if intent and mine:
+    show_summary()
 st.subheader("Who is working on what")
 for w in team_warnings:
     st.warning(w)
@@ -1067,12 +1127,7 @@ def show_intention():
         st.caption(f"Files from {source_label()}.")
     elif my_files:
         st.caption(f"Files from {source_label()}.")
-    by_id = {c.id: c for c in cards}
-    # Someone else on my issue first, then same files, then files that import mine.
-    ordered = sorted(hits.items(), key=lambda kv: (not (mine.issue and by_id[kv[0]].issue == mine.issue),
-                                                   kv[1][0] != "direct"))
-    for card_id, (level, shared) in ordered:
-        other = by_id[card_id]
+    for other, level, shared in collisions_in_order():
         if mine.issue and other.issue == mine.issue:
             where = f"branch `{other.branch}`" if other.branch else diagram.STATUS[other.kind]
             st.error(f"🔴 #{mine.issue} is already taken by {other.author} ({where}). "
@@ -1120,3 +1175,4 @@ clicked = next((c for c in cards if c.id == selection.selected), None)
 if clicked is not None and clicked is not mine:
     st.divider()
     card_details(clicked)
+scroll_to_summary()
