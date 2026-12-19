@@ -370,3 +370,24 @@ Checked: 49 tests pass; headless AppTest in mock mode: submitting the form rende
 
 **Kept / changed:** AI rewrote its first, harder-to-read version of the fallback before showing me the change. Repo warnings (e.g. rate limit) now also show on the Plan view.
 **Checked:** 152 tests pass (2 new; after the review they also check the warning's time and that the Plan view reads no comments). Plan view on this repository's real GitHub URL: fetched on open, and again when the interval was forced to pass, with no error.
+
+---
+
+## 2026-12-16 — Redesign around one timeline (UI reference A1–A4, L3) `new feature`
+
+**Who:** kiki · **Tool / model:** Claude Code, Claude Opus 5.5 (app runs: mock mode) · branch `feat/redesign-ui` · **Related:** DECISIONS.md 2026-12-19
+
+### Prompts (in order, summarised)
+
+1. 「以 target user 的角度檢視目前的網頁。」→ too many settings up front, two overlapping views, a chart mixing a git graph with a Gantt chart.
+2. 「逐步釐清使用流程：先輸入 repo URL 與 token，再顯示整個團隊的工作，最後由 Add Task 加入新功能或認領 issue；圖表改為單純的甘特圖。」→ the flow; colliding work is colored, the rest dimmed.
+3. 「依照 UI reference 改版。」→ start page (A1), fixed header with the views as tabs, timeline (A2), accent `#67D4F5`; several rounds of styling.
+4. 「時間軸可左右捲動以查看已完成的工作；移除設定欄位，登入身分改由 access token 取得。」
+5. 「時間軸上的卡片可點擊查看詳情、雙擊開啟 GitHub，之後實作 A3 與 A4。」→ Add Task, collisions on the timeline, and card details that name the work colliding with it.
+6. 「將 Plan 頁面的 toast 通知也加到時間軸。」→ shared `impactmap/live.py`.
+7. 「讓每張卡片（包括自己的 task）都能上下拖曳，放開時插入該位置。」
+8. 「在顯示 A2 之前加入 L3 載入畫面，讓 A2 一次完整呈現。」
+9. 「將目前的變更拆成 atomic commits，docs 不 commit。」→ the redesign proposal and reference screens stay out of the repo.
+
+**Kept / changed:** the flow, the plain Gantt chart, removing the settings and the loading screen are my calls. From the AI I kept the per-session token and the per-session row order; I rejected its first drag version, which swapped cards.
+**Checked:** 182 tests pass (33 new; each commit passes on its own). Headless Chrome on the demo repository (mock mode): clicks, Add Task, collisions, dragging, merge toasts, and the loading screen (also on the fastapi template). Not covered: claiming on a real GitHub repository, Windows, narrow screens.
