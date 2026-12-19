@@ -348,6 +348,18 @@ Checked: 49 tests pass; headless AppTest in mock mode: submitting the form rende
 
 ---
 
+## 2026-12-17 — Merge comments for teammates who waited `new feature`
+
+**Who:** kiki0518 · **Tool / model:** Claude Code, Claude Opus 5.5 · branch `feat/merge-notifications` · **Related:** CP3 split (kiki: real notifications instead of the Plan view's toast); DECISIONS.md 2026-12-17
+
+1. "處理 GitHub comment" → AI asked who should post the comment; I chose a GitHub Action on merge over a button on the Plan view, and to commit the button branch first.
+2. AI wrote `tests/test_notify.py` first (the demo bookshop with a real merge of T2, fake GitHub API), then `impactmap/notify.py` and the workflow. A test caught a wrong first version that said a file still waited when only another file of the same task did; now each file says who it waits for.
+3. "幫我想一個範例的 new feature" → "Free shipping on orders over 1000" on the demo: `orders.py` can start now, `cart.py` waits for alice's T2; after merging T2 the comment @-mentions carol and dave.
+4. "那在網頁那邊做什麼事情的時候 會有 github action?" → nothing on the page triggers it: only a merge on GitHub. The page and the Action meet in PLAN.md.
+
+**Kept / changed:** I chose GitHub comments and the Action. The comment goes on the merged pull request, not on each waiting task's issue, so there is one comment per merge.
+**Checked:** 159 tests pass (9 new). `--dry-run` on the demo after `python demo/act.py merge T2` printed the comment for dave. Not covered: the workflow has not run on GitHub yet; it only runs once it is on `main`.
+
 ## 2026-12-18 — Plan view fetches GitHub again while it is open `bug fix`
 
 **Who:** bbbguji · **Tool / model:** Claude Code, Claude Opus 5.5 · branch `feat/plan-github-refresh` · **Related:** DECISIONS.md 2026-12-18

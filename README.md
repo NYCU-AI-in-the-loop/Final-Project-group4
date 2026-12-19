@@ -61,6 +61,24 @@ folder names, add an API key, check the repository) instead of showing an empty 
 Run with `IMPACTMAP_MOCK=1` (e.g. `IMPACTMAP_MOCK=1 streamlit run app.py`, or put it in `.env`) to see
 the results page without an API key: the AI step returns a fixed sample, everything else uses real repository data.
 
+### Merge notifications
+
+When a pull request is merged, a GitHub Action (`.github/workflows/notify-on-merge.yml`) comments
+on it and @-mentions the owners of `PLAN.md` tasks that were waiting for it: tasks that change the
+same files, or that list it under **After**. Each line says which files can start now and which
+still wait for someone else. Who waited comes from `PLAN.md` and git, the same steps the Plan view
+shows, never from the AI. Nothing is posted when nobody waited; a re-run does not post twice. The
+Action uses the token GitHub gives it, so nothing goes in `.env`. Pull requests from forks get a
+read-only token and are not commented on.
+
+Preview the comment locally without posting it (the event file needs `number`, `merged`,
+`base.ref` and `head.ref` of the pull request):
+
+```bash
+python demo/act.py merge T2
+python -m impactmap.notify --repo repos/bookshop --event event.json --dry-run
+```
+
 ### Risk levels
 
 - high: a predicted file is changed in someone else's unmerged branch
@@ -80,6 +98,7 @@ the results page without an API key: the AI step returns a fixed sample, everyth
 - `impactmap/context.py`: repo docs for the AI (README/AGENTS.md/CLAUDE.md... at the root and one level down, cleaned and size-capped)
 - `impactmap/safety.py`: keeps secrets out of what is sent to the AI (skips `.env`/key files, hides key-like strings)
 - `impactmap/model_picker.py` / `model_picker.js`: model dropdown with individually disabled options
+- `impactmap/notify.py` and `.github/workflows/notify-on-merge.yml`: the merge comment for teammates who waited
 - `app.py` Streamlit UI, `impactmap/cli.py` CLI
 - `PROMPT_CARD.md`: what the AI step does, how it is prompted, how it fails; `CLAUDE.md`: rules for AI coding agents in this repo
 
