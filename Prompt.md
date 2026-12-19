@@ -392,3 +392,14 @@ Checked: 49 tests pass; headless AppTest in mock mode: submitting the form rende
 
 **Kept / changed:** the flow, the plain Gantt chart, removing the settings and the loading screen are my calls. From the AI I kept the per-session token and the per-session row order; I rejected its first drag version, which swapped cards.
 **Checked:** 196 tests pass (34 new; each commit passes on its own). Headless Chrome on the demo repository (mock mode): clicks, Add Task, collisions, dragging, merge toasts, and the loading screen (also on the fastapi template). Not covered: claiming on a real GitHub repository, Windows, narrow screens.
+
+---
+
+## 2026-12-19 — Shared server opens GitHub URLs only `bug fix`
+
+**Who:** bbbguji · **Tool / model:** Claude Code, Claude Opus 5.5 · branch `fix/github-only-deploy` · **Related:** DECISIONS.md 2026-12-19
+
+1. 「部署前再做最後的檢查……檢查網站上會不會有任何資安漏洞」→ AI ran the demo repository with a real Haiku key and found that the URL box also opens a folder on the server, e.g. another visitor's private clone under `repos/`, without GitHub checking access.
+2. 「先修再部署」→ `IMPACTMAP_GITHUB_ONLY=1` (set only on the server) refuses folder paths; local use is unchanged.
+
+**Checked:** 197 tests pass (1 new; it fails without the fix). On the page, `repos/RightWay1212__tools-ai-text-to-chart` opened the timeline before the fix and shows an error after.

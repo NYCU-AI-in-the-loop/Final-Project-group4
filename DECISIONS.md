@@ -141,3 +141,7 @@
 ## 2026-12-19 — A GitHub token typed in the page stays in that browser session
 **What:** A token typed on the start page is used for that browser session only. It is kept in a context variable, never in `os.environ`, a file, the cache keys (a hash is used) or the page address, and git gets it through environment variables for one command, so it never shows in error messages or `.git/config`. Without one, `GITHUB_TOKEN` from `.env` is used.
 **Why:** Private repositories and claiming need a token, and users should not have to edit `.env`. Streamlit serves every session from one process, so `os.environ` would hand one person's token to everyone. Led by kiki0518.
+
+## 2026-12-19 — A shared server opens GitHub URLs only
+**What:** With `IMPACTMAP_GITHUB_ONLY=1` the start page accepts only GitHub URLs; a folder path shows an error. Unset, a local path still opens.
+**Why:** On a deployed server a folder path opens that server's clones without asking GitHub, so a private repository one visitor opened with a token could be read by anyone. Rejected: dropping local paths everywhere (the bookshop demo and local testing use them). Led by bbbguji.
