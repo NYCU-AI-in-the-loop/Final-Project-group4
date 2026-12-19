@@ -388,6 +388,7 @@ Checked: 49 tests pass; headless AppTest in mock mode: submitting the form rende
 7. 「讓每張卡片（包括自己的 task）都能上下拖曳，放開時插入該位置。」
 8. 「在顯示 A2 之前加入 L3 載入畫面，讓 A2 一次完整呈現。」
 9. 「將目前的變更拆成 atomic commits，docs 不 commit。」→ the redesign proposal and reference screens stay out of the repo.
+10. 「處理 PR #43 的 review comment。」→ every dialog sets the session's token first: a button inside a dialog reruns only the dialog, which lost the typed token (found by bbbguji).
 
 **Kept / changed:** the flow, the plain Gantt chart, removing the settings and the loading screen are my calls. From the AI I kept the per-session token and the per-session row order; I rejected its first drag version, which swapped cards.
-**Checked:** 182 tests pass (33 new; each commit passes on its own). Headless Chrome on the demo repository (mock mode): clicks, Add Task, collisions, dragging, merge toasts, and the loading screen (also on the fastapi template). Not covered: claiming on a real GitHub repository, Windows, narrow screens.
+**Checked:** 196 tests pass (34 new; each commit passes on its own). Headless Chrome on the demo repository (mock mode): clicks, Add Task, collisions, dragging, merge toasts, and the loading screen (also on the fastapi template). Not covered: claiming on a real GitHub repository, Windows, narrow screens.

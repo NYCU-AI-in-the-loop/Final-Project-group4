@@ -22,7 +22,7 @@ from impactmap import planning_page
 
 load_dotenv(Path(__file__).resolve().parent / ".env")
 
-# IMPACTMAP_REPO opens that repository without the start page (a demo); IMPACTMAP_BASE picks its base.
+# IMPACTMAP_REPO fills in the start page's box (a demo); IMPACTMAP_BASE picks the base branch.
 DEMO_REPO = os.getenv("IMPACTMAP_REPO", "")
 EXAMPLE_REPO = "https://github.com/fastapi/full-stack-fastapi-template"
 
@@ -212,9 +212,17 @@ def affected_table(rows):
 st.set_page_config(page_title="Impact Map", layout="wide")
 st.html(layout.CSS)
 
-# The token typed on the start page belongs to this browser session only (never the URL or a file);
-# without one, GITHUB_TOKEN from .env is used. Set on every run, before any GitHub call.
-github.use_token(st.session_state.get("gh_token"))
+def use_session_token():
+    """Use the token typed on the start page for GitHub calls in this run; without one, GITHUB_TOKEN
+    from .env. It belongs to this browser session only (never the URL or a file).
+
+    Called at the start of every run, and first in every dialog: a button inside a dialog reruns
+    only the dialog, in a context where the token set by the last full run is gone.
+    """
+    github.use_token(st.session_state.get("gh_token"))
+
+
+use_session_token()
 token_id = token_key(github.token())
 
 # The repository chosen on the start page in this session. Every visit starts there, even with
@@ -660,6 +668,7 @@ def overlap_labels(files, skip_issue):
 
 @st.dialog("Claim issue", width="large", on_dismiss=close_dialog)
 def claim_dialog(issue, files_guess, comment_id=0):
+    use_session_token()
     n = issue["number"]
     st.markdown(f"**[#{n}]({issue['url']})**")
     st.text(issue["title"])
@@ -771,12 +780,14 @@ def card_details(card, bar=None):
 
 @st.dialog("Details", width="medium")
 def card_dialog(card, bar):
+    use_session_token()
     card_details(card, bar)
 
 
 @st.dialog("Finished work", width="medium")
 def past_dialog(bar):
     """A merged or closed bar: what it was, when, and who. Its files are not read."""
+    use_session_token()
     st.markdown(f"**{md_text(bar.title)}**")
     st.caption(md_text(bar.subtitle) + f" · {bar.start:%m/%d} → {bar.end:%m/%d}")
     if bar.url.startswith("https://github.com/"):
@@ -788,6 +799,7 @@ def past_dialog(bar):
 @st.dialog("Edit file list", width="large", on_dismiss=close_dialog)
 def edit_files_dialog():
     """The files my task will change, as a list I can correct; the timeline compares these."""
+    use_session_token()
     st.caption(f"From {source_label()}. One path per line; the timeline compares these with everyone's work.")
     listed = st.text_area("Files", value="\n".join(my_files), height=220, label_visibility="collapsed")
     files = list(dict.fromkeys(line.strip() for line in listed.splitlines() if line.strip()))
@@ -820,6 +832,7 @@ def opened(created_at, today):
 @st.dialog("Add Task", width="medium", on_dismiss=close_dialog)
 def add_task_dialog():
     """A3: a new feature (described in words) or an open issue nobody has yet, then the analysis."""
+    use_session_token()
     st.caption("Tell your team what you're about to change. Impact Map checks it against everyone else's work first.")
     kind = st.segmented_control("Kind", ["New feature", "Claim an issue"], default="New feature",
                                 required=True, key="task_kind", label_visibility="collapsed", width="stretch")

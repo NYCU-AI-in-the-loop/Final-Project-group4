@@ -48,3 +48,18 @@ def test_no_token_means_no_auth_environment(monkeypatch):
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
     github.use_token("")
     assert github.git_auth_env() is None
+
+
+def test_every_dialog_sets_the_session_token_first():
+    """A button inside a dialog reruns only the dialog, where the token from the last full run is
+    gone (PR #43 review: a claim posted without it). AppTest reruns the whole page, so it cannot
+    show this; every dialog must set the token itself before anything else."""
+    import ast
+    from pathlib import Path
+    tree = ast.parse((Path(__file__).parent.parent / "app.py").read_text(encoding="utf-8"))
+    dialogs = [f for f in ast.walk(tree) if isinstance(f, ast.FunctionDef)
+               and any("dialog" in ast.unparse(d) for d in f.decorator_list)]
+    assert len(dialogs) >= 5
+    for f in dialogs:
+        body = [s for s in f.body if not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant))]
+        assert ast.unparse(body[0]) == "use_session_token()", f.name
