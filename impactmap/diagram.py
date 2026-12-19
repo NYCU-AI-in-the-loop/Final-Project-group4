@@ -128,6 +128,25 @@ def collisions(all_cards, mine_id, files, importers, issue=0, me="", emails=()):
     return hits
 
 
+def overlaps(card, all_cards):
+    """[(other card, shared files)]: other people's work that collides with `card`.
+
+    Another card collides when it edits one of the card's files, or works on the same issue (then
+    the shared files may be empty). Cards that share an author with `card` are left out: one person
+    does not need to agree with themselves. Same-issue work comes after shared files, both in list order.
+    """
+    authors = {a.strip().lower() for a in card.author.split(",") if a.strip()}
+    found, same_issue = [], []
+    for other in all_cards:
+        if other.id == card.id or authors & {a.strip().lower() for a in other.author.split(",")}:
+            continue
+        if shared := sorted(set(card.files) & set(other.files)):
+            found.append((other, shared))
+        elif card.issue and other.issue == card.issue:
+            same_issue.append((other, []))
+    return found + same_issue
+
+
 def work_label(card):
     """Short name of a piece of work: "#24" for an issue, else its branch name, or "you"."""
     if card.kind == "draft":

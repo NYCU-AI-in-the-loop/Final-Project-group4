@@ -71,5 +71,5 @@ def describe(login, emails, hint=True, fmt=str):
             return f"{auto}, and {picked}."
         return f"{auto}." + (' Pick your other emails under "Also me" in the results.' if hint else "")
     if emails:
-        return f"Hiding commits from {picked}. Enter your GitHub login above to also hide your PRs and noreply commits."
-    return 'Nothing is hidden: enter your GitHub login above, or pick your emails under "Also me" in the results.'
+        return f"Hiding commits from {picked}. Add a GitHub token to also hide your PRs and noreply commits."
+    return 'Nothing is hidden: add a GitHub token, or pick your emails under "Also me" in the results.'

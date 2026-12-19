@@ -12,7 +12,6 @@ graph), published by adding their sections to PLAN.md through a pull request.
 """
 import os
 import re
-import time
 from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
@@ -21,7 +20,7 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
-from impactmap import identity, mock, plan, repo_scan
+from impactmap import identity, live, mock, plan, repo_scan
 from impactmap.analyze import analyze
 from impactmap.plan import Task
 from impactmap.predictor import KEY_NAMES, OffTopic, resolve_model
@@ -36,10 +35,8 @@ ROW_HEIGHT = 46
 SLANT, BEND = pd.Timedelta(hours=12), 0.45  # a branch turns on a curve this wide, this far above its row
 CURVE_POINTS = 8
 DAYS_BEFORE, DAYS_AFTER = 7, 10      # the window shown around today
-HALO_SECONDS = 12                     # how long a fresh merge or branch stays highlighted
 DEMO_MARKER = "impactmap-demo"        # in .git of a repository made by demo/make_demo_repo.py
-REFRESH_SECONDS = 3
-FETCH_KEY = "repo_fetch"              # app.py's load_repo() fetches from GitHub again when this goes up
+FETCH_KEY = live.FETCH_KEY            # app.py's load_repo() fetches from GitHub again when this goes up
 UNPLANNED = "not in the plan"         # status of a branch no unfinished task names
 MAX_CHECK_FIRST = 2                   # branches named in "Check with ... first"; the rest are counted
 MAX_UNPLANNED = 8                     # branches not in PLAN.md drawn at most; colliding ones come first
@@ -563,49 +560,7 @@ def _drafts(drafts, repo, base, me):
     st.button("Clear drafts", on_click=st.session_state.__setitem__, args=("plan_drafts", []))
 
 
-# --- Keeping the page current ---
-
-@st.fragment(run_every=REFRESH_SECONDS)
-def _watch(repo, fetch_every=0):
-    """Rerun the page when a branch, merge or PLAN.md commit lands, or when a highlight runs out.
-
-    `fetch_every`: seconds between fetches from GitHub (0 for a local path, which is never fetched).
-    """
-    if fetch_every:
-        last = st.session_state.setdefault("plan_fetched_at", time.time())
-        if time.time() - last >= fetch_every:
-            st.session_state["plan_fetched_at"] = time.time()
-            st.session_state[FETCH_KEY] = st.session_state.get(FETCH_KEY, 0) + 1
-            st.rerun()
-    try:
-        heads = git(repo, "for-each-ref", "--format=%(refname) %(objectname)")
-    except RuntimeError:
-        return
-    seen = st.session_state.get("plan_heads")
-    st.session_state["plan_heads"] = heads
-    recent = st.session_state.get("plan_recent", {})
-    expired = [k for k, (_, until) in recent.items() if until < time.time()]
-    for k in expired:
-        del recent[k]
-    if (seen is not None and seen != heads) or expired:
-        st.rerun()
-
-
-def _changes(tasks, status, key):
-    """{task id: "merged" | "started"} for tasks that changed since this page last looked (with a toast)."""
-    seen = st.session_state.setdefault("plan_status_seen", {}).get(key)
-    st.session_state["plan_status_seen"][key] = dict(status)
-    recent = st.session_state.setdefault("plan_recent", {})
-    if seen is not None:
-        for t in tasks:
-            before, now = seen.get(t.id), status.get(t.id)
-            if now == "done" and before != "done":
-                recent[t.id] = ("merged", time.time() + HALO_SECONDS)
-                st.toast(f"{t.owner} merged {t.id} {t.title}: steps waiting for it can start now.")
-            elif now == "in progress" and before not in ("in progress", "done"):
-                recent[t.id] = ("started", time.time() + HALO_SECONDS)
-                st.toast(f"{t.owner} started {t.id} {t.title}.")
-    return {k: kind for k, (kind, _) in recent.items()}
+# --- Keeping the page current: impactmap/live.py (shared with the Timeline) ---
 
 
 def _roles(rows, status, me, focus, mine_ids=()):
@@ -671,8 +626,8 @@ def show(repo, base, prs, me="", issues=(), also_me=(), also_me_picker=None, fet
         st.warning(f"Could not read the branches, so only planned files are compared: {_md(e)}")
     tasks, unplanned = plan.match_branches(tasks, status, in_flight, prs)
     others = [o for o in unplanned if not identity.is_me(o.owner, o.email, me, also_me)]
-    _watch(repo, fetch_every)
-    recent = _changes(tasks, status, (repo, base))
+    live.watch(repo, fetch_every)
+    recent = live.changes(tasks, status, (repo, base))
     if "plan_save_error" in st.session_state:
         st.error(f"Could not save: {st.session_state.pop('plan_save_error')}")
     # Drafts belong to one repository and base: switching either starts with none.

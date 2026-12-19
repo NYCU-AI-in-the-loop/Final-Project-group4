@@ -28,12 +28,14 @@ details, double-click to open on GitHub.
 Branches are linked to issues by the PR's `Closes #N` / `Fixes #N`, otherwise by the branch name
 (`issue-30`, `30-add-export`).
 
-Your own work is left out of the warnings. Git commits record a name and an email, not a GitHub
+Your own work is left out of the warnings. Your GitHub login is the GitHub token's account (no token:
+no login, so nothing is hidden by login). Git commits record a name and an email, not a GitHub
 login, so only exact matches are hidden automatically: commits whose author name is your login, or
 that use your GitHub noreply email (`login@users.noreply.github.com` or `123+login@…`). Pick your
 other commit emails under **Also me** at the top of the results (likely ones are marked "maybe you",
 never pre-selected), or type one in and press Enter. The table and the board update without a new
-AI call. A line under the settings (and above the list) says what is hidden right now.
+AI call. A line above the list says what is hidden right now. The base branch is `IMPACTMAP_BASE`
+or the repository's default branch; recent authors are those of the last 90 days.
 
 ### Setup and run
 
@@ -131,7 +133,7 @@ Never commit `.env` (already gitignored).
 | Read open PRs, issues and claim comments of a **public** repo | Works, but only 60 requests per hour; each issue with comments costs one request, so you hit the limit quickly | 5,000 requests per hour |
 | Read a **private** repo (e.g. our team repo if it is private) | Not possible | Works |
 | Plan view fetches from GitHub again while it is open | Every 5 minutes: 2 requests each, about 24 an hour per open tab, so several tabs or using the Analysis view at the same time can hit the limit | Every minute |
-| "Your GitHub login" | Type it yourself | Filled in with the token's login |
+| Know which work is yours (left out of the warnings) | Only through emails picked under **Also me** | The token's login |
 | **Claim #12** (post the claim comment, assign yourself) | Not possible | Needs "Issues: Read and write" |
 
 To create one: GitHub → Settings → Developer settings → Personal access tokens →

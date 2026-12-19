@@ -1,4 +1,4 @@
-from impactmap.diagram import Card, collisions, owned_by
+from impactmap.diagram import Card, collisions, overlaps, owned_by
 
 
 def card(id, author, files=(), issue=0, kind="branch"):
@@ -35,3 +35,18 @@ def test_branch_without_a_pr_is_mine_by_email():
     noreply = Card(id="branch:b", kind="branch", title="x", author="Alice Smith", files=[],
                    email="1+alice@users.noreply.github.com")
     assert owned_by(noreply, "alice")
+
+
+def test_a_clicked_card_names_other_peoples_work_on_its_files_or_its_issue():
+    clicked = card("pr:3", "alice", ["a.py", "b.py"], issue=12, kind="pr")
+    same_file = card("branch:x", "bob", ["b.py", "c.py"])
+    same_issue = card("issue:12", "carol", issue=12, kind="unknown")
+    unrelated = card("branch:y", "dave", ["d.py"])
+    assert overlaps(clicked, [clicked, unrelated, same_issue, same_file]) == [
+        (same_file, ["b.py"]), (same_issue, [])]
+
+
+def test_a_card_never_collides_with_its_own_authors_other_work():
+    clicked = card("pr:3", "alice", ["a.py"], kind="pr")
+    also_alice = card("branch:x", "Alice, bob", ["a.py"])
+    assert overlaps(clicked, [clicked, also_alice]) == []

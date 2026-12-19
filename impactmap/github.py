@@ -3,6 +3,8 @@
 Teammates' in-flight work on GitHub mostly lives in PRs (often from forks), not in
 branches of the repo itself, so we fetch each open PR's head as a remote ref.
 """
+import base64
+import contextvars
 import json
 import os
 import re
@@ -24,16 +26,46 @@ def parse_url(text):
 
 API = "https://api.github.com"
 
+# A token typed in the page belongs to one browser session, never to the whole server: Streamlit
+# serves every session from one process, so it is kept per thread of execution, not in os.environ.
+_session_token = contextvars.ContextVar("github_token", default=None)
+
+
+def use_token(value):
+    """Use `value` for GitHub calls from now on in this run; empty means GITHUB_TOKEN from .env.
+
+    The page calls this at the start of every run, so a run never sees another session's token.
+    """
+    _session_token.set((value or "").strip() or None)
+
+
+def token():
+    """The token typed in this session, else GITHUB_TOKEN from .env, else ""."""
+    return _session_token.get() or os.getenv("GITHUB_TOKEN", "").strip()
+
+
+def git_auth_env():
+    """Environment that makes git send the token to github.com, or None without a token.
+
+    Passed as environment, not as `-c` arguments: git() puts its arguments in error messages,
+    which the page shows. The setting lasts for one command and is never written to .git/config.
+    """
+    if not token():
+        return None
+    basic = base64.b64encode(f"x-access-token:{token()}".encode()).decode()
+    return {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "http.https://github.com/.extraHeader",
+            "GIT_CONFIG_VALUE_0": f"Authorization: Basic {basic}"}
+
 
 def api(path, method="GET", body=None):
-    """Call a GitHub REST API path and return the decoded JSON; sends GITHUB_TOKEN when it is set."""
+    """Call a GitHub REST API path and return the decoded JSON; sends the token when there is one."""
     data = None if body is None else json.dumps(body).encode()
     req = urllib.request.Request(API + path, data=data, method=method,
                                  headers={"Accept": "application/vnd.github+json"})
     if data is not None:
         req.add_header("Content-Type", "application/json")
-    if os.getenv("GITHUB_TOKEN", "").strip():
-        req.add_header("Authorization", f"Bearer {os.environ['GITHUB_TOKEN'].strip()}")
+    if token():
+        req.add_header("Authorization", f"Bearer {token()}")
     with urllib.request.urlopen(req, timeout=15) as resp:
         return json.load(resp)
 
@@ -49,7 +81,9 @@ def open_issues(owner, name):
     """Open issues (not PRs: the issues API lists both) with their assignees' logins."""
     return [{"number": i["number"], "title": i["title"], "login": i["user"]["login"],
              "assignees": [a["login"] for a in i["assignees"]], "comments": i["comments"],
-             "url": i["html_url"], "body": i["body"] or ""}
+             "url": i["html_url"], "body": i["body"] or "",
+             "labels": [l["name"] for l in i.get("labels") or [] if isinstance(l, dict)],
+             "created_at": i.get("created_at") or ""}
             for i in api(f"/repos/{owner}/{name}/issues?state=open&per_page=100")
             if "pull_request" not in i]
 
@@ -58,12 +92,13 @@ def prepare(url, cache_dir=CACHE_DIR):
     """Clone or update the repo and fetch open PR heads. Returns (path, prs, warnings)."""
     owner, name = parse_url(url)
     path = Path(cache_dir) / f"{owner}__{name}"
+    auth = git_auth_env()      # a private repository needs it; a public one works without
     if path.exists():
-        git(path, "fetch", "--quiet", "origin")
+        git(path, "fetch", "--quiet", "origin", env=auth)
         git(path, "merge", "--quiet", "--ff-only", "@{upstream}")
     else:
         path.parent.mkdir(parents=True, exist_ok=True)
-        git(path.parent, "clone", "--quiet", f"https://github.com/{owner}/{name}.git", path.name)
+        git(path.parent, "clone", "--quiet", f"https://github.com/{owner}/{name}.git", path.name, env=auth)
 
     # Drop PR refs from a previous run: those PRs may be closed now.
     for ref in git(path, "for-each-ref", "--format=%(refname)", "refs/remotes/pr").split():
@@ -75,10 +110,10 @@ def prepare(url, cache_dir=CACHE_DIR):
     except Exception as e:
         prs = []
         warnings.append(f"Could not list open PRs from GitHub ({e}); only branches are checked. "
-                        "Setting GITHUB_TOKEN in .env avoids rate limits.")
+                        "A GitHub token avoids rate limits.")
     if prs:
         git(path, "fetch", "--quiet", "origin",
-            *[f"+refs/pull/{p['number']}/head:refs/remotes/pr/{p['number']}" for p in prs])
+            *[f"+refs/pull/{p['number']}/head:refs/remotes/pr/{p['number']}" for p in prs], env=auth)
     return path, prs, warnings
 
 
@@ -108,11 +143,11 @@ def issue_claims(owner, name, issues):
 
 
 def current_login():
-    """GitHub login that GITHUB_TOKEN belongs to, or "" without a usable token.
+    """GitHub login that the token belongs to, or "" without a usable token.
 
     Git's user.name often differs from the GitHub login that PRs and assignees use.
     """
-    if not os.getenv("GITHUB_TOKEN", "").strip():
+    if not token():
         return ""
     try:
         return api("/user")["login"]
@@ -152,6 +187,48 @@ def link_issues(branch_names, prs, issue_numbers):
 
 
 
+def _mmdd(text):
+    return f"{text[5:7]}/{text[8:10]}"
+
+
+def closed_work(owner, name, since):
+    """PRs and issues closed since `since` ("YYYY-MM-DD"), in timeline.past_bars() form.
+
+    A PR runs from when it was opened to when it was merged or closed. An issue that a merged PR in
+    the list closes (closing keyword or branch name) is drawn only as that PR, titled with the issue.
+    Other closed issues run from when they were opened. One page of each (100) is read.
+    """
+    prs = [p for p in api(f"/repos/{owner}/{name}/pulls?state=closed&sort=updated&direction=desc&per_page=100")
+           if (p.get("closed_at") or "")[:10] >= since]
+    issues = {i["number"]: i for i in api(f"/repos/{owner}/{name}/issues?state=closed&since={since}T00:00:00Z"
+                                          f"&per_page=100")
+              if "pull_request" not in i and (i.get("closed_at") or "")[:10] >= since}
+    items, done_by_pr = [], set()
+    for p in prs:
+        merged = bool(p.get("merged_at"))
+        branch = p["head"]["ref"]
+        linked = [int(n) for n in CLOSES_RE.findall(p.get("body") or "")] + [issue_in_branch_name(branch)]
+        issue = next((n for n in linked if n in issues), None)
+        if merged and issue:
+            done_by_pr.add(issue)
+        end = (p.get("merged_at") or p["closed_at"])[:10]
+        items.append({"id": f"done:pr/{p['number']}", "kind": "merged" if merged else "closed",
+                      "title": f"#{issue} {issues[issue]['title']}" if issue else p["title"],
+                      "subtitle": f"PR #{p['number']} · " + (f"merged {_mmdd(end)}" if merged
+                                                              else f"closed {_mmdd(end)} without merging"),
+                      "people": [p["user"]["login"]], "start": p["created_at"][:10], "end": end,
+                      "url": p["html_url"], "branch": branch})
+    for number, i in issues.items():
+        if number in done_by_pr:
+            continue
+        end = i["closed_at"][:10]
+        items.append({"id": f"done:issue/{number}", "kind": "closed", "title": f"#{number} {i['title']}",
+                      "subtitle": f"issue closed {_mmdd(end)}",
+                      "people": [a["login"] for a in i.get("assignees") or []] or [i["user"]["login"]],
+                      "start": i["created_at"][:10], "end": end, "url": i["html_url"], "branch": ""})
+    return items
+
+
 class WriteError(RuntimeError):
     """A GitHub write failed; the message says what to fix."""
 
@@ -163,8 +240,9 @@ def save_claim(owner, name, number, body, comment_id=0, login=""):
     another. Returns (comment URL, warnings). This is a public write: callers must have the
     user confirm first.
     """
-    if not os.getenv("GITHUB_TOKEN", "").strip():
-        raise WriteError("Set GITHUB_TOKEN in .env (with permission to write issues) to post claims.")
+    if not token():
+        raise WriteError("Add a GitHub token (with permission to write issues) to post claims: "
+                         "on the start page, or GITHUB_TOKEN in .env.")
     repo = f"/repos/{owner}/{name}"
     try:
         if comment_id:
@@ -174,7 +252,7 @@ def save_claim(owner, name, number, body, comment_id=0, login=""):
     except urllib.error.HTTPError as e:
         if e.code in (401, 403, 404):
             raise WriteError(f"GitHub refused the comment on #{number} (HTTP {e.code}). Check that "
-                             "GITHUB_TOKEN can write issues in this repository.") from e
+                             "the GitHub token can write issues in this repository.") from e
         raise WriteError(f"Could not post the comment on #{number} (HTTP {e.code}).") from e
 
     warnings = []

@@ -215,9 +215,9 @@ def test_ui_plan_view_shows_steps_and_drafts_tasks_that_follow_each_other(monkey
     monkeypatch.setattr(github, 'current_login', lambda: 'hans')
     monkeypatch.setattr(planning_page, '_today', lambda: TODAY)
     monkeypatch.setenv('IMPACTMAP_MOCK', '1')
-    app = AppTest.from_file('../app.py', default_timeout=30).run()
-    app.text_input[0].input(str(repo)).run()
-    app.segmented_control[0].set_value('Plan').run()
+    app = AppTest.from_file('../app.py', default_timeout=30)
+    app.session_state['repo'], app.session_state['view'] = str(repo), 'Plan'   # as after the start page
+    app.run()
     assert not app.exception
     table = app.dataframe[0].value
     assert list(table['status']) == ['done', 'in progress', 'not started']
@@ -273,9 +273,9 @@ def test_ui_a_new_task_is_predicted_by_itself_and_can_be_predicted_again(monkeyp
                       provider='claude', model='claude-haiku-5-5')
     monkeypatch.setattr(planning_page, 'analyze', fake_analyze)
 
-    app = AppTest.from_file('../app.py', default_timeout=30).run()
-    app.text_input[0].input(str(repo)).run()
-    app.segmented_control[0].set_value('Plan').run()
+    app = AppTest.from_file('../app.py', default_timeout=30)
+    app.session_state['repo'], app.session_state['view'] = str(repo), 'Plan'   # as after the start page
+    app.run()
     assert not calls                              # nothing to predict from yet
     next(t for t in app.text_input if t.label == 'Task').input('Notify kiki').run()
     assert not app.exception
@@ -311,8 +311,9 @@ def test_ui_an_analysis_opens_on_the_plan_view_without_asking_the_ai_again(monke
     plan_calls = []
     monkeypatch.setattr(planning_page, 'analyze', lambda *a, **k: plan_calls.append(a))
 
-    app = AppTest.from_file('../app.py', default_timeout=30).run()
-    app.text_input[0].input(str(repo)).run()
+    app = AppTest.from_file('../app.py', default_timeout=30)
+    app.session_state['repo'], app.session_state['view'] = str(repo), 'Analyze'   # as after the start page
+    app.run()
     app.text_area[0].input('  Email a receipt\nafter payment')
     next(b for b in app.button if b.label == 'Analyze').click().run()
     assert not app.exception
@@ -636,18 +637,20 @@ def test_ui_also_me_can_be_picked_on_the_plan_view(monkeypatch, shop, no_ai):
     from impactmap import github
     _edit(shop, 'zoe/hotfix', 'shop/search.py', 'Zoe Z')
     monkeypatch.setattr(dotenv, 'load_dotenv', lambda *a, **k: None)
-    monkeypatch.setattr(github, 'current_login', lambda: '')
+    import streamlit as st
+    monkeypatch.setattr(github, 'current_login', lambda: 'bob')     # the token's login
     monkeypatch.setenv('IMPACTMAP_MOCK', '1')
-    monkeypatch.setenv('IMPACTMAP_REPO', str(shop))
     monkeypatch.setenv('IMPACTMAP_BASE', 'main')
+    st.cache_data.clear()                                        # my_login is cached per token
     app = AppTest.from_file('../app.py', default_timeout=30)
-    app.query_params['view'], app.query_params['me'] = 'Plan', 'bob'
+    app.session_state['repo'] = str(shop)                        # as after the start page
+    app.query_params['view'] = 'Plan'
     app.run()
     assert 'Check with Zoe Z first' in app.info[0].value
     picker = next(m for m in app.multiselect if m.label.startswith('Also me'))
     picker.set_value(['zoe@example.com']).run()
     assert not app.exception and 'Carry on' in app.info[0].value
-    app.segmented_control[0].set_value('Analysis').run()          # both views share the picks
+    app.segmented_control[0].set_value('Analyze').run()           # both views share the picks
     app.segmented_control[0].set_value('Plan').run()
     assert not app.exception and 'Carry on' in app.info[0].value
 
@@ -711,11 +714,10 @@ def test_ui_a_github_plan_view_fetches_again_and_keeps_the_last_data_when_that_f
     monkeypatch.setattr(planning_page, '_today', lambda: TODAY)
     monkeypatch.delenv('GITHUB_TOKEN', raising=False)
     monkeypatch.setenv('IMPACTMAP_MOCK', '1')
-    monkeypatch.setenv('IMPACTMAP_REPO', 'https://github.com/octo/shop')
     monkeypatch.setenv('IMPACTMAP_BASE', 'main')
-    app = AppTest.from_file('../app.py', default_timeout=30)
-    app.query_params['view'] = 'Plan'
     url = 'https://github.com/octo/shop'
+    app = AppTest.from_file('../app.py', default_timeout=30)
+    app.session_state['repo'], app.session_state['view'] = url, 'Plan'     # as after the start page
     app.run()
     assert not app.exception and calls.count(url) == 1
     assert any('fetches from GitHub every 5 minutes' in c.value for c in app.caption)

@@ -1,0 +1,7 @@
+# Dark theme from the UI reference (UI_ref/); impactmap/layout.py styles the parts Streamlit does not.
+[theme]
+base = "dark"
+primaryColor = "#67d4f5"
+backgroundColor = "#0e121a"
+secondaryBackgroundColor = "#161b24"
+textColor = "#e6edf3"

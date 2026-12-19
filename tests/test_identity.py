@@ -60,10 +60,10 @@ def test_describe_says_what_is_hidden_right_now():
         "Hiding work by tiangolo: commits named tiangolo or from that login's GitHub noreply email, "
         "and 2 picked emails: tiangolo@gmail.com, t@school.edu.")
     assert describe(" ", ["t@school.edu"]) == (
-        "Hiding commits from 1 picked email: t@school.edu. Enter your GitHub login above to also hide "
+        "Hiding commits from 1 picked email: t@school.edu. Add a GitHub token to also hide "
         "your PRs and noreply commits.")
     assert describe("tiangolo", [], hint=False) == (
         "Hiding work by tiangolo: commits named tiangolo or from that login's GitHub noreply email.")
     assert describe("t", ["t@x"], fmt=lambda s: f"`{s}`") == (
         "Hiding work by `t`: commits named `t` or from that login's GitHub noreply email, and 1 picked email: `t@x`.")
-    assert describe("", []) == "Nothing is hidden: enter your GitHub login above, or pick your emails under \"Also me\" in the results."
+    assert describe("", []) == "Nothing is hidden: add a GitHub token, or pick your emails under \"Also me\" in the results."
