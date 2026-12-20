@@ -4,9 +4,13 @@ A plain Gantt chart, no git graph: one bar per open PR, branch, claimed or assig
 (diagram.cards()). Dates come from git and GitHub, never from the AI:
 
 - start: the first commit of the branch (author date), or the day the issue was claimed;
-- end: the task's End in PLAN.md when one names the branch or issue and it is still ahead;
-  otherwise the work has no known end, so the bar is OPEN_DAYS long, and runs at least to today
-  (it is not merged yet, so it must not look finished).
+- end: the day its issue was closed, when its PLAN.md task says so (the branch is still open);
+  else the task's End in PLAN.md (on the plan branch) when it is still ahead; otherwise the work
+  has no known end, so the bar is OPEN_DAYS long, and runs at least to today (it is not merged yet,
+  so it must not look finished). An End that has passed is said in the subtitle.
+
+Tasks in PLAN.md that no branch, PR or issue card shows yet (added on the Plan view, or a claim
+another person just saved) are drawn too (plan_bars()), so everyone sees a new task.
 
 bars() decides the dates and rows; html() draws them (timeline_board shows them, so a card can be
 clicked). Every text is escaped: titles, names and branch names come from other people.
@@ -18,7 +22,8 @@ Finished work never takes part in collisions: it is greyed out whether or not a 
 
 After Add Task, the user's own task is drawn too (my_bar()), and html() gets `roles`: the cards that
 collide with it are red (edit the same files, or work on the same issue) or yellow (import its
-files), and every other card is dimmed.
+files), and every other card is dimmed. Its two ends have handles (timeline_board.js) that move
+its start and end by whole days.
 """
 import re
 from dataclasses import dataclass
@@ -26,10 +31,12 @@ from datetime import date, timedelta
 from hashlib import md5
 from html import escape
 
+from impactmap.github import issue_in_branch_name
+from impactmap.plan import OPEN_DAYS
+
 DAYS_BEFORE, DAYS_AFTER = 7, 4     # the window shown at first: a week back, a few days ahead
 HISTORY_DAYS = 60                  # finished work this far back can be scrolled to
 MIN_COLUMNS = 2                    # a bar narrower than this has no room for its title
-OPEN_DAYS = 4                      # length of a bar for work without a planned end
 CARD_H, ROW_H = 62, 78             # px
 
 KINDS = {   # card kind: (legend label, stripe color)
@@ -37,6 +44,7 @@ KINDS = {   # card kind: (legend label, stripe color)
     "branch": ("Branch", "#a78bfa"),
     "planned": ("Claimed issue", "#34d399"),
     "unknown": ("Assigned issue", "#6b7280"),
+    "plantask": ("Planned task", "#f0abfc"),
     "merged": ("Merged", "#818cf8"),
     "closed": ("Closed", "#94a3b8"),
 }
@@ -62,6 +70,7 @@ class Bar:
     ongoing: bool        # no planned end: `end` is only OPEN_DAYS after the start, or today
     url: str = ""
     row: int = 0
+    resizable: bool = False   # my own task: its ends can be dragged
 
 
 def _day(text):
@@ -72,9 +81,11 @@ def _day(text):
 
 
 def plan_task(card, tasks):
-    """The PLAN.md task for a card: the one naming its branch, else its issue."""
+    """The PLAN.md task for a card: the one naming its branch, else its issue. A branch whose issue
+    is closed is not linked to it by the card (only open issues are), so its name is read here."""
     by_branch = next((t for t in tasks if t.branch and t.branch == card.branch), None)
-    return by_branch or next((t for t in tasks if card.issue and t.issue == card.issue), None)
+    issue = card.issue or (issue_in_branch_name(card.branch) if card.branch else None)
+    return by_branch or next((t for t in tasks if issue and t.issue == issue), None)
 
 
 def bars(cards, today, first_commit=None, plan_tasks=(), issue_titles=None, order=()):
@@ -100,12 +111,16 @@ def bars(cards, today, first_commit=None, plan_tasks=(), issue_titles=None, orde
 
         task = plan_task(c, plan_tasks)
         late = ""
-        if task and task.end >= today:
+        if task and task.closed and c.kind in ("pr", "branch"):
+            # The issue is done, the branch is not merged yet: the bar ends where the issue did.
+            end, ongoing = max(task.closed, start), False
+            late = f"issue closed {task.closed:%m/%d}"
+        elif task and task.end_set and task.end >= today:
             end, ongoing = task.end, False
         else:
             end, ongoing = max(start + timedelta(days=OPEN_DAYS - 1), today), True
-            if task:
-                late = f"planned end {task.end:%m/%d} passed"
+            if task and task.end_set:
+                late = f"target {task.end:%m/%d} passed"
 
         title = issue_titles.get(c.issue) or c.title
         if c.issue:
@@ -126,10 +141,41 @@ def bars(cards, today, first_commit=None, plan_tasks=(), issue_titles=None, orde
     return pack(result, order)
 
 
-def my_bar(title, subtitle, person, today):
-    """The user's own task, not started yet: from today for OPEN_DAYS, drawn below everyone else."""
-    return Bar("draft", "mine", title, subtitle, [person], today,
-               today + timedelta(days=OPEN_DAYS - 1), True)
+def plan_bars(tasks, status, cards, today):
+    """Bars for PLAN.md tasks that no card shows: not started, not done and their issue not closed.
+
+    `status`: plan.statuses(). A task that has a branch, PR, claim or assignment is drawn as that card.
+    """
+    shown = {t.id for c in cards if (t := plan_task(c, tasks))}
+    result = []
+    for t in tasks:
+        if t.id in shown or t.closed or status.get(t.id) not in ("not started", "waiting"):
+            continue
+        end, ongoing = (t.end, False) if t.end_set else (max(t.end, today), True)
+        title = f"{t.id} {t.title}"
+        sub = "planned · " + (f"after {', '.join(t.after)}" if status.get(t.id) == "waiting" else "not started")
+        if t.end_set and t.end < today:
+            sub += f" · target {t.end:%m/%d} passed"
+            end, ongoing = today, True
+        result.append(Bar(f"plan:{t.id}", "plantask", title, sub,
+                          [p.strip() for p in t.owner.split(",") if p.strip()], t.start, end, ongoing))
+    return result
+
+
+def draft_dates(today, dates=None):
+    """(start, end) of my own task: `dates` as I dragged them, kept within the rules (it starts
+    today at the earliest, and ends on or after its start), else from today for OPEN_DAYS."""
+    if not dates:
+        return today, today + timedelta(days=OPEN_DAYS - 1)
+    start = max(dates[0], today)
+    return start, max(dates[1], start)
+
+
+def my_bar(title, subtitle, person, today, dates=None):
+    """The user's own task, not started yet: from today for OPEN_DAYS, or the days it was dragged
+    to (`dates`, see draft_dates()); drawn below everyone else."""
+    start, end = draft_dates(today, dates)
+    return Bar("draft", "mine", title, subtitle, [person], start, end, not dates, resizable=True)
 
 
 def move(all_bars, dragged, index):
@@ -213,14 +259,24 @@ def with_past(in_flight, past, today):
     return [*in_flight, *past]
 
 
-def columns(bar, today, start_day=None):
+def last_day(all_bars, today):
+    """The chart's last day: DAYS_AFTER after today, or later to the end of planned work, and
+    DAYS_AFTER past my own task's end so that it can be dragged further; at most HISTORY_DAYS ahead."""
+    ends = [today + timedelta(days=DAYS_AFTER)]
+    ends += [b.end + timedelta(days=DAYS_AFTER if b.resizable else 0) for b in all_bars
+             if b.kind not in PAST_KINDS and not b.ongoing]
+    return min(max(ends), today + timedelta(days=HISTORY_DAYS))
+
+
+def columns(bar, today, start_day=None, end_day=None):
     """(first, last) column of a bar on the chart, both inclusive; column 0 is `start_day`.
 
-    `start_day` defaults to DAYS_BEFORE before today. Every bar is at least MIN_COLUMNS wide so its
-    title fits, even when that runs a little past its end.
+    `start_day` defaults to DAYS_BEFORE before today, `end_day` (the chart's last day) to DAYS_AFTER
+    after it. Every bar is at least MIN_COLUMNS wide so its title fits, even when that runs a little
+    past its end.
     """
     first_day = start_day or today - timedelta(days=DAYS_BEFORE)
-    last_col = (today - first_day).days + DAYS_AFTER
+    last_col = ((end_day or today + timedelta(days=DAYS_AFTER)) - first_day).days
     first = max((bar.start - first_day).days, 0)
     last = (bar.end - first_day).days
     last = max(last, first + MIN_COLUMNS - 1)
@@ -231,8 +287,9 @@ def pack(all_bars, order=()):
     """One row per bar: the ones in `order` (card ids, as the user dragged them) first and in that
     order, then the rest, earliest start first.
 
-    No two bars could share a row: every bar is work in flight, so it starts today or earlier and
-    runs to today or later, and all of them cross today.
+    Bars do not share a row: almost every bar is work in flight, so it starts today or earlier and
+    runs to today or later, and all of them cross today. A planned task can lie ahead, but keeps a
+    row of its own all the same, so that it can be found and dragged.
     """
     rank = {card_id: i for i, card_id in enumerate(order)}
     ordered = sorted(all_bars, key=lambda b: (b.card_id not in rank, rank.get(b.card_id, 0), b.start, b.card_id))
@@ -273,19 +330,20 @@ def html(all_bars, today, roles=None, fresh=()):
     `roles`: {card id: (role, badge)} with role "same", "imports" or "mine" (ROLES); when given,
     every other in-flight card is dimmed. Finished work is always greyed out. `fresh`: card ids
     that just started or were merged (live.changes()), drawn with a glow. Each card carries
-    data-id, and data-url when it has a GitHub page. The chart is one column per day from
-    first_day() to DAYS_AFTER after today; data-today is today's column, which timeline_board
-    scrolls to.
+    data-id, and data-url when it has a GitHub page; my own task also data-from and data-to, its
+    days. The chart is one column per day from first_day() (data-first-day) to last_day();
+    data-today is today's column, which timeline_board scrolls to.
     """
     start_day = first_day(all_bars, today)
-    n = (today - start_day).days + DAYS_AFTER + 1
+    end_day = last_day(all_bars, today)
+    n = (end_day - start_day).days + 1
     days = "".join(
         f'<div class="imt-day{" imt-today" if d == today else ""}"><span>{d:%a},</span> <b>{d.day}</b></div>'
         for d in (start_day + timedelta(days=i) for i in range(n)))
     rows = max((b.row for b in all_bars), default=-1) + 1
     body = []
     for b in all_bars:
-        first, last = columns(b, today, start_day)
+        first, last = columns(b, today, start_day, end_day)
         span = last - first + 1
         style = f"left:{100 * first / n:.4f}%;width:{100 * span / n:.4f}%;top:{b.row * ROW_H + 16}px"
         classes = ["imt-bar", f"imt-{b.kind}"]
@@ -308,10 +366,17 @@ def html(all_bars, today, roles=None, fresh=()):
         if b.url:
             tip += "\nDouble-click to open on GitHub"
         url = f' data-url="{escape(b.url)}"' if b.url.startswith("https://github.com/") else ""
+        # My own task: a handle on each end moves its start or end by whole days (timeline_board.js).
+        handles, dates = "", ""
+        if b.resizable:
+            tip += "\nDrag either end to change its days"
+            dates = f' data-from="{b.start.isoformat()}" data-to="{b.end.isoformat()}"'
+            handles = ('<span class="imt-handle imt-handle-start" data-edge="start" title="Drag to change the start"></span>'
+                       '<span class="imt-handle imt-handle-end" data-edge="end" title="Drag to change the end"></span>')
         body.append(
             f'<div class="{" ".join(classes)}" data-id="{escape(b.card_id)}"{url}'
-            + (f' data-row="{b.row}"' if movable(b) else "") + f' style="{style}" '
-            f'title="{escape(tip)}">'
+            + (f' data-row="{b.row}"' if movable(b) else "") + f'{dates} style="{style}" '
+            f'title="{escape(tip)}">{handles}'
             f'<span class="imt-stripe" style="background:{stripe}"></span>'
             f'<span class="imt-avs">{"".join(_avatar(p) for p in b.people[:3])}</span>'
             f'<span class="imt-text"><span class="imt-title">{escape(b.title)}</span>'
@@ -328,6 +393,7 @@ def html(all_bars, today, roles=None, fresh=()):
     return (f'<div class="imt-head"><div class="imt-days-clip">'
             f'<div class="imt imt-days" style="--n:{n}">{days}</div></div></div>'
             f'<div class="imt-scroll"><div class="imt" style="--n:{n}" data-today="{today_col}" '
+            f'data-first-day="{start_day.isoformat()}" '
             f'data-row-h="{ROW_H}">'
             f'<div class="imt-body" style="height:{height}px">'
             f'<div class="imt-now" style="left:{today_left:.4f}%"></div>{"".join(body)}</div></div></div>')
@@ -411,6 +477,14 @@ CSS = """
 .imt-key { display: inline-flex; align-items: center; gap: 6px; margin-left: 16px; color: #c3cad5;
   font-size: 14px; white-space: nowrap; }
 .imt-key i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+/* My task's ends (timeline_board.js): wide enough to grab, a resize cursor, a bright line on hover. */
+.imt-handle { position: absolute; top: 0; bottom: 0; width: 10px; z-index: 3; cursor: ew-resize; }
+.imt-handle-start { left: 0; }
+.imt-handle-end { right: 0; }
+.imt-handle::after { content: ""; position: absolute; top: 14px; bottom: 14px; left: 4px; width: 2px;
+  border-radius: 1px; background: #67d4f5; opacity: 0; transition: opacity 0.15s; }
+.imt-bar:hover .imt-handle::after, .imt-resizing .imt-handle::after { opacity: 0.9; }
+.imt-bar.imt-resizing { z-index: 6; transition: none; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45); }
 .imt-key i.imt-key-mine { background: transparent !important; border: 1.5px dashed #67d4f5; box-sizing: border-box; }
 """
 STYLE = "<style>" + CSS + "</style>"

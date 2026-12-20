@@ -15,14 +15,21 @@ from pathlib import PurePosixPath
 GIT_UTF8 = ("-c", "core.quotePath=false", "-c", "i18n.logOutputEncoding=UTF-8")
 
 
-def git(repo, *args, env=None):
-    """Run git and return its output. `env`: extra environment variables for this command only."""
-    # Not text=True: that decodes with the OS locale (cp950 on many Windows setups) and crashes.
-    r = subprocess.run(["git", "-C", str(repo), *GIT_UTF8, *args], capture_output=True,
-                       encoding="utf-8", errors="replace", env={**os.environ, **env} if env else None)
+def git(repo, *args, env=None, input=None, timeout=None):
+    """Run git and return its output. `env`: extra environment variables for this command only;
+    `input`: text sent to its standard input; `timeout`: seconds before giving up (network commands)."""
+    # Bytes both ways, decoded here as UTF-8. Not text=True: that decodes with the OS locale (cp950
+    # on many Windows setups) and crashes. Not encoding=: text mode on Windows turns "\n" sent to
+    # git into "\r\n", so `mktree` would name a file "PLAN.md\r" and blobs would get CRLF.
+    try:
+        r = subprocess.run(["git", "-C", str(repo), *GIT_UTF8, *args], capture_output=True,
+                           input=input.encode("utf-8") if isinstance(input, str) else input,
+                           env={**os.environ, **env} if env else None, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"git {' '.join(args)} took longer than {timeout} seconds") from None
     if r.returncode != 0:
-        raise RuntimeError(f"git {' '.join(args)} failed: {r.stderr.strip()}")
-    return r.stdout
+        raise RuntimeError(f"git {' '.join(args)} failed: {r.stderr.decode('utf-8', 'replace').strip()}")
+    return r.stdout.decode("utf-8", "replace")
 
 
 def list_files(repo, commit="HEAD"):
