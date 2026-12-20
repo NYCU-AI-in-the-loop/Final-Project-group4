@@ -45,7 +45,8 @@ User message, built by the code:
    ARCHITECTURE.md and CONTRIBUTING.md at the root and one directory down.
    - Badges, images, link URLs and `<docs>` tags are removed.
    - Each doc is capped at 4,000 characters, and all docs together at 12,000.
-   - Secrets files are skipped and key-like strings are hidden (`impactmap/safety.py`).
+   - Secrets files are skipped and key-like strings are hidden (`impactmap/safety.py`); documentation
+     placeholders such as `OPENAI_API_KEY=your-openai-api-key` are left as they are.
 2. **File list**, one path per line. Vendor folders, binaries and lock files are left out, and the
    list is capped at 2,000 paths.
 3. **Planned change**: the description. Descriptions under 5 characters are rejected before any API call.

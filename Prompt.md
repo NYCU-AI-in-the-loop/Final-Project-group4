@@ -416,3 +416,15 @@ Checked: 49 tests pass; headless AppTest in mock mode: submitting the form rende
 
 **Kept / changed:** _(author: fill in after reading every changed line)_
 **Checked:** 207 tests pass (10 new). A conftest fixture answers any summary call made without a fake client, so UI tests that set a placeholder key stay offline. Not run yet: the real model on this prompt (no eval cases for it).
+
+---
+
+## 2026-12-20 — Documentation placeholders are not hidden `bug fix`
+
+**Who:** kiki0518 · **Tool / model:** Claude Code, Claude Opus 5.5 · branch `fix/redact-placeholders` · **Related:** DECISIONS.md 2026-12-20 (Documentation placeholders are not hidden)
+
+1. 「Hid 2 secret-looking value(s) in README.md… 這個代表什麼？」→ AI ran safety.redact on our README: the two hits were `OPENAI_API_KEY=your-openai-api-key` and `ANTHROPIC_API_KEY=your-anthropic-api-key`, placeholders, not secrets. It suggested leaving it until after the demo, because the change alters what is sent to the model and needs prompt suite runs.
+2. 「先開 PR」→ placeholder words are left by the `NAME=value` rule; a draft PR until the prompt suite has run.
+
+**Kept / changed:** the AI's first rule also let `examplesecret99` through (a test caught it); placeholders are now whole words joined by `-`/`_`, without digits.
+**Checked:** 225 tests pass (13 new cases: 9 placeholders left, 4 real-looking values still hidden). Our README now hides 0 values. Not run yet: the prompt test suite (CLAUDE.md, "Changing the prompt").
