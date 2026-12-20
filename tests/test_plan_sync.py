@@ -274,7 +274,7 @@ def test_git_input_is_sent_as_bytes_so_windows_keeps_the_line_endings(monkeypatc
 def test_a_plan_committed_with_crlf_is_written_back_with_lf_only(monkeypatch, repo):
     """PR #46 review: git() keeps the bytes, so a CRLF PLAN.md got mixed endings when a section was added."""
     (repo / "PLAN.md").write_bytes(PLAN.replace("\n", "\r\n").encode())
-    git(repo, "commit", "-qam", "crlf plan")
+    git(repo, "commit", "-qam", "crlf plan", "--allow-empty")   # Windows: the fixture is CRLF already
     assert "\r" not in plan.read_text(repo, "main")
     plan.append(repo, "main", [plan.Task("T2", "Next", "kiki", TODAY, TODAY)], "kiki")
     blob = subprocess.run(["git", "-C", str(repo), "show", "impactmap/plan:PLAN.md"], capture_output=True).stdout
