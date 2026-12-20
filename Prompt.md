@@ -453,3 +453,15 @@ Checked: 49 tests pass; headless AppTest in mock mode: submitting the form rende
 
 **Kept / changed:** the AI added the timeout and `GIT_TERMINAL_PROMPT=0` so a slow network or a private repository without a token cannot hang the page, and polls only `--heads` (a repository's `refs/pull/*` keeps every closed PR).
 **Checked:** 221 tests pass (3 new: a change in GitHub's branches fetches once; remote_heads sends the token as environment only and never waits for a password; git gives up after its timeout). One real `ls-remote` of the public example repository took 0.56 s without a token. Not checked: two browsers on the deployed app.
+
+---
+
+## 2026-12-20 — "What to do next" summary after an analysis `new feature`
+
+**Who:** vv-chang · **Tool / model:** Claude Code, Claude Opus 5.5 · branch `feat/next-steps-summary` · **Related:** DECISIONS.md 2026-12-20
+
+1. 「我現在要開發一個新的feature功能，主要是在分析完時，要有一個統整的內容，讓user知道下一步要做什麼」→ AI proposed rule-based steps from git facts and asked who writes them and where.
+2. Answers: AI writes the summary; show it on Timeline and Analyze, right under the analysis, easy to read at a glance → `impactmap/next_steps.py` (facts from git, AI wording checked against them, rules as fallback), panel in `app.py`, CSS in `layout.py`.
+
+**Kept / changed:** _(author: fill in after reading every changed line)_
+**Checked:** 207 tests pass (10 new). A conftest fixture answers any summary call made without a fake client, so UI tests that set a placeholder key stay offline. Not run yet: the real model on this prompt (no eval cases for it).
