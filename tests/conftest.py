@@ -11,3 +11,21 @@ def fresh_streamlit_cache():
     import streamlit as st
     st.cache_data.clear()
     yield
+
+
+@pytest.fixture(autouse=True)
+def no_real_summary_call(monkeypatch):
+    """The UI writes "What to do next" with the model whenever a key is set, and UI tests set a fake
+    key. A call without a fake client would go to the real API: answer with a fixed summary instead
+    and record it, so tests stay offline and can see the summary was asked for."""
+    import json
+    from impactmap import next_steps
+    real, calls = next_steps._complete, []
+
+    def fake(client, provider, model, system, user, source="ai"):
+        if client is not None:
+            return real(client, provider, model, system, user, source)
+        calls.append(user)
+        return json.dumps({"headline": "Fake AI summary.", "steps": [{"text": "Fake step.", "refs": []}]})
+    monkeypatch.setattr(next_steps, "_complete", fake)
+    return calls
