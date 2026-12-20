@@ -66,6 +66,8 @@ All runs: `claude-haiku-5-5`, two runs per version. R = replay mean.
 | v6a+c | both | 16, 16 | 0.62, 0.62 | 0.64, 0.60 | 3.9 edit | rejected: no gain over v6a |
 | v6b-3k | **code check**: second call shows the AI the code of its picks (3,000 chars each), it marks `edit` / `check` | 17, 17 | 0.56, 0.60 | 0.77, 0.75 | 3.0 edit | adjusted once |
 | v6b | code check, 8,000 chars per file (50,000 total), "if unsure, use edit" | 19, 16 | 0.59, 0.59 | 0.72, 0.76 | 3.4 edit | **kept** (see hold-out) |
+| redact-before | `main` before PR #47 (v6b + later changes) | 20, 17 | 0.65, 0.61 | 0.79, 0.76 | 3.3 edit | baseline for redact-after |
+| redact-after | `safety.redact` leaves placeholder values (`your-…`, `changethis`) | 18, 19 | 0.61, 0.67 | 0.72, 0.76 | 3.4 edit | **kept**: within run-to-run noise; only `deployment.md` is sent differently |
 
 Also computed from the v6 runs without a new call: keeping only files with confidence ≥ 0.5 gives
 precision 0.71, recall 0.66. v6a, v6b and the threshold all keep the other files, shown as "check":

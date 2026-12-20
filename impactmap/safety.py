@@ -56,14 +56,30 @@ def is_sensitive(path):
             or bool(ENV_FILE.search(name)))
 
 
+# Values that documentation puts where a secret goes: `your-openai-api-key`, `<token>`, `xxxxxxxx`,
+# `changethis`. Left as they are, so a README's setup example raises no warning. Only for the
+# `NAME=value` rule: a value in a known key format (SECRET_PATTERNS) is always hidden.
+PLACEHOLDER_VALUE = re.compile(
+    r"(?i)^(?:<[^<>]*>|x{4,}|\*{4,}|\.{3,}|change[-_]?(?:me|this|it)|replace[-_]?me|"
+    r"(?:your|example|placeholder|dummy)(?:[-_][a-z]+)*)$")      # words only: no digits
+
+
 def redact(text):
     """Return (text with secret-looking strings replaced, number of replacements)."""
     total = 0
     for pattern in SECRET_PATTERNS:
         text, n = pattern.subn(PLACEHOLDER, text)
         total += n
-    text, n = ASSIGNMENT.subn(lambda m: f"{m.group(1)}{m.group(2)}{PLACEHOLDER}{m.group(2)}", text)
-    return text, total + n
+    hidden = 0
+
+    def hide(m):
+        nonlocal hidden
+        if PLACEHOLDER_VALUE.match(m.group(3)):
+            return m.group(0)
+        hidden += 1
+        return f"{m.group(1)}{m.group(2)}{PLACEHOLDER}{m.group(2)}"
+    text = ASSIGNMENT.sub(hide, text)
+    return text, total + hidden
 
 
 def read_for_llm(repo, path, commit="HEAD"):
