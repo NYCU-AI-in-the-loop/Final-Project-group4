@@ -427,4 +427,4 @@ Checked: 49 tests pass; headless AppTest in mock mode: submitting the form rende
 2. 「先開 PR」→ placeholder words are left by the `NAME=value` rule; a draft PR until the prompt suite has run.
 
 **Kept / changed:** the AI's first rule also let `examplesecret99` through (a test caught it); placeholders are now whole words joined by `-`/`_`, without digits.
-**Checked:** 225 tests pass (13 new cases: 9 placeholders left, 4 real-looking values still hidden). Our README now hides 0 values. Not run yet: the prompt test suite (CLAUDE.md, "Changing the prompt").
+**Checked:** 225 tests pass (13 new cases: 9 placeholders left, 4 real-looking values still hidden). Our README now hides 0 values. Prompt suite (claude-haiku-5-5), two runs each: before 20, 17 passed (replay recall 0.65, 0.61; precision 0.79, 0.76); after 18, 19 (0.61, 0.67; 0.72, 0.76): within run-to-run noise. In the eval repository only `deployment.md` is redacted differently. Results: `evals/results/redact-*`.
