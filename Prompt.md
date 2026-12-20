@@ -468,6 +468,29 @@ Checked: 49 tests pass; headless AppTest in mock mode: submitting the form rende
 
 ---
 
+## 2026-12-20 — Remember the GitHub token in the browser `feature`
+
+**Who:** kiki0518 · **Tool / model:** Claude Code, Claude Opus 5.5 · branch `feat/remember-token` · **Related:** DECISIONS.md 2026-12-20 (A GitHub token can be remembered in the browser)
+
+1. 「可以解釋一下現在 deploy 的方法嗎？構思有沒有辦法使用 localStorage 來存 GitHub Access Key」→ AI explained the token flow and proposed an opt-in v2 component reading and writing localStorage; it also found that a `GITHUB_TOKEN` secret on Streamlit Cloud would be used for every visitor.
+2. 「我不知道這樣有沒有辦法使用 localStorage 來存 key」(the org's OAuth approval for Streamlit Cloud) → AI explained that the approval only lets Streamlit deploy from the repository; localStorage is in the visitor's browser and unaffected.
+3. 「那我們先來繼續做下一個 task」→ built: token_store component, Remember checkbox, forget on untick or when GitHub refuses the saved token, and `GITHUB_TOKEN` ignored on a shared server.
+4. 「delete this: Optional for public repos. Required for private repos…」→ the help text under the token box is removed from the start page (README's GitHub token section still says when a token is needed and what not to do on a shared computer).
+
+**Kept / changed:** the AI first drew the component on every page, which made it the first component and broke a test that took the timeline as the first one; it now appears only on the start page and for the one run that saves or forgets. A token kept after HOME used to be dropped when the token box was left empty; it is now used.
+**Checked:** 216 tests pass (5 new: the start page asks the browser; saved only when ticked; a saved token is used and unticking forgets it; a refused saved token is forgotten; a shared server ignores `GITHUB_TOKEN`). Not checked: localStorage in a real browser (no browser automation here).
+
+---
+
+## 2026-12-20 — Next needed a second click; a refused saved token stayed saved `fix`
+
+**Who:** kiki0518 · **Tool / model:** Claude Code, Claude Opus 5.5 · branch `feat/remember-token` (PR #48, review by bbbguji) · **Related:** DECISIONS.md 2026-12-20 (remember the token)
+
+1. 「為什麼現在在初始畫面按 next 會先閃一下 要按第二下才會真的開始？」→ AI drove the page in headless Chrome: about 0.5 s after Next, token_store.js answered `loaded` again when Streamlit redrew it, and that rerun stopped the Next run before a slow repository (first clone) opened. Fixed: `load` answers once per page.
+2. 「help me check the comment on #48 PR」→ the review's blocking item was that bug. Checked in Chrome: a refused typed token now shows its error after one click. Also found that a refused *saved* token showed "forgotten" but stayed in local storage (the forget waited for a rerun that an error never starts): now told to the browser in the same run. README: the Remember paragraph moved below the "What needs it" table.
+
+**Kept / changed:** _(author: fill in after reading every changed line)_
+**Checked:** 216 tests pass (one test now expects the forget in the same run). In headless Chrome (mock mode): one click on Next opens an uncached GitHub URL (before: stayed on the start page); a refused typed token shows "GitHub refused the token"; a refused saved token is shown as forgotten and is gone from local storage; Remember still saves the token on Next.
 ## 2026-12-20 — Documentation placeholders are not hidden `bug fix`
 
 **Who:** kiki0518 · **Tool / model:** Claude Code, Claude Opus 5.5 · branch `fix/redact-placeholders` · **Related:** DECISIONS.md 2026-12-20 (Documentation placeholders are not hidden)

@@ -20,14 +20,12 @@ HERO = ('<div class="im-hero"><div class="im-h1">End your merge conflicts</div>'
         '<p>Reads unmerged branches, open PRs and claimed issues, and flags the work that may collide '
         'with yours.</p></div>')
 
-TOKEN_HELP = ("Optional for public repos. Required for private repos and for claiming issues. Use a "
-              "fine-grained token with Issues: Read and write and Pull requests: Read-only. It stays in "
-              "this browser session: never saved, never put in the page address.")
-
 # Nothing that looks like a tag may appear inside this text, not even in a comment: st.html's
 # sanitizer then drops the whole style block.
 CSS = """
 <style>
+/* The token_store component draws nothing: no gap where it sits. */
+.st-key-im_token_store { display: none; }
 /* Streamlit's own top bar is replaced by ours, which stays fixed at the top of the window. */
 header[data-testid="stHeader"] { display: none; }
 [data-testid="stMainBlockContainer"] { padding-top: 6rem; }

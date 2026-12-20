@@ -40,9 +40,20 @@ def use_token(value):
     _session_token.set((value or "").strip() or None)
 
 
+def shared_server():
+    """IMPACTMAP_GITHUB_ONLY=1: the app runs for many people (e.g. Streamlit Cloud)."""
+    return os.getenv("IMPACTMAP_GITHUB_ONLY", "").strip().lower() in {"1", "true", "yes", "on"}
+
+
 def token():
-    """The token typed in this session, else GITHUB_TOKEN from .env, else ""."""
-    return _session_token.get() or os.getenv("GITHUB_TOKEN", "").strip()
+    """The token typed in this session, else GITHUB_TOKEN from .env, else "".
+
+    On a shared server GITHUB_TOKEN is never used: every visitor would act as its owner (read their
+    private repositories, post claims in their name). Visitors bring their own token there.
+    """
+    if _session_token.get():
+        return _session_token.get()
+    return "" if shared_server() else os.getenv("GITHUB_TOKEN", "").strip()
 
 
 def git_auth_env():

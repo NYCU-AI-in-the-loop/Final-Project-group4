@@ -85,3 +85,16 @@ def test_a_shared_server_opens_github_urls_only(monkeypatch):
     app.session_state["repo"] = root
     app.run()
     assert not app.exception and not app.error
+
+
+def test_a_shared_server_never_uses_github_token_from_the_environment(monkeypatch):
+    """On Streamlit Cloud a GITHUB_TOKEN secret would make every visitor act as its owner."""
+    monkeypatch.setenv("GITHUB_TOKEN", "owners-token")
+    monkeypatch.setenv("IMPACTMAP_GITHUB_ONLY", "1")
+    github.use_token("")
+    assert github.token() == ""
+    github.use_token("visitors-own")
+    assert github.token() == "visitors-own"
+    github.use_token("")
+    monkeypatch.setenv("IMPACTMAP_GITHUB_ONLY", "0")
+    assert github.token() == "owners-token"                 # on your own machine .env still works

@@ -165,7 +165,8 @@ GITHUB_TOKEN=
 
 Set `IMPACTMAP_GITHUB_ONLY=1` when the app runs on a shared server (e.g. Streamlit Cloud secrets).
 The start page then opens GitHub URLs only, never a folder on the server, which would skip GitHub's
-access check. Leave it at `0` on your own machine to open local clones.
+access check, and `GITHUB_TOKEN` is ignored: every visitor would act as its owner. Visitors type
+their own token on the start page. Leave it at `0` on your own machine to open local clones.
 
 Create OpenAI keys at https://platform.openai.com/api-keys and Claude keys in
 https://platform.claude.com/ under API Keys. The provider you use needs API access/credits.
@@ -185,6 +186,13 @@ Never commit `.env` (already gitignored).
 | **Claim #12** (post the claim comment, assign yourself) | Not possible | Needs "Issues: Read and write" |
 | Commit `PLAN.md` to the `impactmap/plan` branch (sync with issues, saved tasks and dates) | Not possible: the synced plan is shown, not saved | Needs "Contents: Read and write" |
 | See a teammate's new task, branch or merge within about 5 seconds | Works for a public repo (`git ls-remote` is not an API request) | Also for a private repo |
+
+A token typed on the start page is used for that browser session only. Tick **Remember this token
+in this browser** to keep it in the browser's local storage (`impactmap.github_token`) for the next
+visit: the start page then says "Using the token saved in this browser". Untick it and press Next to
+forget it; a saved token GitHub no longer accepts is forgotten by itself. The server never stores
+it. Anything else running on the page could read local storage, so do not tick it on a shared
+computer, and prefer a fine-grained token with an expiry.
 
 To create one: GitHub → Settings → Developer settings → Personal access tokens →
 **Fine-grained tokens** → Generate new token. Pick the repository's owner (an organization may have

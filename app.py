@@ -21,6 +21,7 @@ from impactmap.next_steps import build_facts, mark_code, rule_summary, summarize
 from impactmap.predictor import OffTopic, resolve_model, KEY_NAMES
 from impactmap.model_picker import model_picker
 from impactmap.team_diagram import team_diagram
+from impactmap.token_store import STORAGE_KEY, token_store
 from impactmap import planning_page
 
 load_dotenv(Path(__file__).resolve().parent / ".env")
@@ -29,7 +30,8 @@ load_dotenv(Path(__file__).resolve().parent / ".env")
 DEMO_REPO = os.getenv("IMPACTMAP_REPO", "")
 # IMPACTMAP_GITHUB_ONLY=1 on a shared server: only GitHub URLs open. A folder path would open a clone
 # on the server without asking GitHub, e.g. a private repository another visitor opened with a token.
-GITHUB_ONLY = os.getenv("IMPACTMAP_GITHUB_ONLY", "").strip().lower() in {"1", "true", "yes", "on"}
+# There GITHUB_TOKEN from .env is never used either (github.token()): visitors bring their own.
+GITHUB_ONLY = github.shared_server()
 EXAMPLE_REPO = "https://github.com/fastapi/full-stack-fastapi-template"
 
 
@@ -221,6 +223,35 @@ def affected_table(rows):
 st.set_page_config(page_title="Impact Map", layout="wide")
 st.html(layout.CSS)
 
+
+def browser_token_store():
+    """The token remembered in this browser (token_store.js), when the user ticked Remember.
+
+    On the start page (every visit begins there) the browser is asked for it once; it arrives a
+    moment later, while the page is still being filled in, and becomes this session's token unless
+    one was typed. Next queues ("save", token) or ("forget", "") in `token_store_todo`, done on the
+    run after. `saved_token` is what the browser holds ("" for nothing), absent until it answered.
+    The component is only on the page for those runs: nothing else needs it.
+    """
+    todo = st.session_state.pop("token_store_todo", None)
+    if todo:
+        action, value = todo
+        st.session_state["saved_token"] = value
+    elif "saved_token" not in st.session_state and not st.session_state.get("repo"):
+        action, value = "load", ""
+    else:
+        return
+    with st.container(key="im_token_store"):            # hidden by layout.CSS: it draws nothing
+        result = token_store(key="token_store", data={"key": STORAGE_KEY, "action": action, "value": value},
+                             on_loaded_change=lambda: None)
+    if action == "load" and result.loaded is not None:
+        st.session_state["saved_token"] = result.loaded
+        if result.loaded and not st.session_state.get("gh_token"):
+            st.session_state["gh_token"] = result.loaded
+
+
+browser_token_store()
+
 def use_session_token():
     """Use the token typed on the start page for GitHub calls in this run; without one, GITHUB_TOKEN
     from .env. It belongs to this browser session only (never the URL or a file).
@@ -241,9 +272,9 @@ repo_input = st.session_state.setdefault("repo", "")
 
 def go_home():
     """Back to the start page: forget the repository and everything about it, but keep the token."""
-    keep = st.session_state.get("gh_token", "")
+    keep = {k: st.session_state[k] for k in ("gh_token", "saved_token") if k in st.session_state}
     st.session_state.clear()
-    st.session_state.update(gh_token=keep, repo="")
+    st.session_state.update(keep, repo="")
     # Only ?repo=: the view and login parameters belong to their widgets, which may not be cleared.
     st.query_params.pop("repo", None)
 
@@ -296,6 +327,23 @@ def done_loading():
         st.session_state["loaded"] = repo_input
 
 
+def saved_token():
+    """The token this browser remembers, "" for none (or not answered yet)."""
+    return st.session_state.get("saved_token", "")
+
+
+def token_placeholder():
+    """What the empty token box says will be used."""
+    current = st.session_state.get("gh_token", "")
+    if current and current == saved_token():
+        return "Using the token saved in this browser"
+    if current:
+        return "Using the token you entered before"
+    if os.getenv("GITHUB_TOKEN", "").strip() and not GITHUB_ONLY:
+        return "Using GITHUB_TOKEN from .env"
+    return "github_pat_…"
+
+
 def start_page():
     """The first screen: a repository and, optionally, a token. Nothing else is asked yet."""
     _, middle, _ = st.columns([1, 2.6, 1])
@@ -306,10 +354,9 @@ def start_page():
             url = st.text_input("GitHub repository URL", value=st.query_params.get("repo") or DEMO_REPO,
                                 placeholder="https://github.com/owner/repo",
                                 help=None if GITHUB_ONLY else "Or the path of a local clone; run `git fetch` there first.")
-            from_env = os.getenv("GITHUB_TOKEN", "").strip()
-            typed = st.text_input("GitHub token", type="password",
-                                  placeholder="Using GITHUB_TOKEN from .env" if from_env else "github_pat_…")
-            st.caption(layout.TOKEN_HELP)
+            typed = st.text_input("GitHub token", type="password", placeholder=token_placeholder())
+            # Ticked when the browser already holds a token: unticking it and pressing Next forgets it.
+            remember = st.checkbox("Remember this token in this browser", value=bool(saved_token()))
             go = st.form_submit_button("Next", type="primary", icon=":material/arrow_forward:")
         st.caption(f"No repository at hand? Try `{EXAMPLE_REPO}`.")
     if not go:
@@ -318,7 +365,10 @@ def start_page():
     if not text:
         middle.error("Enter a GitHub repository URL.")
         return
-    github.use_token(typed)          # try it now; it is kept only if the repository opens
+    saved, current = saved_token(), st.session_state.get("gh_token", "")
+    # A typed token wins; else this session's, unless it is the saved one and Remember was unticked.
+    token = typed.strip() or (current if remember or current != saved else "")
+    github.use_token(token)          # try it now; it is kept only if the repository opens
     owner_name = github.parse_url(text)
     loading(f"git clone https://github.com/{owner_name[0]}/{owner_name[1]}.git" if owner_name
             else f"git -C {text} for-each-ref")
@@ -330,9 +380,18 @@ def start_page():
         if github.parse_url(text):
             hint = (" GitHub refused the token: check that it is valid and can read this repository."
                     if github.token() else " If the repository is private, add a token.")
+        if token and token == saved and not github.current_login():
+            # The saved token no longer works (expired or revoked): forget it in the browser too.
+            st.session_state.update(gh_token="", token_store_todo=("forget", ""))
+            browser_token_store()    # now: no rerun follows this error to do it
+            hint = " The token saved in this browser no longer works, so it was forgotten: enter a new one."
         middle.error(f"Could not open the repository: {e}.{hint}")
         return
-    st.session_state.update(gh_token=typed.strip(), repo=text)
+    if remember and token and token != saved:
+        st.session_state["token_store_todo"] = ("save", token)
+    elif not remember and saved:
+        st.session_state["token_store_todo"] = ("forget", "")
+    st.session_state.update(gh_token=token, repo=text)
     st.query_params["repo"] = text
     st.rerun()
 
