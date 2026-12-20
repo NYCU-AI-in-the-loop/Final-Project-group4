@@ -509,3 +509,67 @@ Checked: 49 tests pass; headless AppTest in mock mode: submitting the form rende
 
 **Kept / changed:** _(author: fill in after reading every changed line)_
 **Checked:** 241 tests pass (6 new: git input is bytes and the local plan is named `PLAN.md` exactly; a save commits the sync in the same commit; the page syncs in memory only; opening a GitHub repository with a token writes nothing; no warning without a token; a claim saves the sync and its section with files). The UI tests and the bytes test fail on the old code. `ls-remote` with no credential helper still lists a public repository's branches. Not run on Windows.
+
+## 2026-12-20 — Timeline as the only view `refactor`
+
+**Who:** kiki0518 · **Tool / model:** Claude Code, Claude Opus 5.5 · branch `feat/timeline-only` · **Related:** DECISIONS.md 2026-12-20 (the Timeline is the only view)
+
+1. 「I want to check that is Timeline already combine all the function that Plan and Analyze have? if so, delete Plan/Analyze tab, and also the tab on header since there's only Timeline」→ AI compared the views and listed what only Plan/Analyze had: After, when each file can start, tasks for other people (several at once, custom branch), model choice, Also me, the git graph.
+2. 「這三個是我覺得比較需要留下來的，可以詳細解釋一下嗎？」(After, when to start, tasks for others) → AI explained each and proposed an order: Branch, then Owner and After in Save to plan, then "When you can start" as rule text, then move the model choice and Also me and delete the views.
+3. 「好，照這個順序開始」→ implemented in that order; planning_page, team_diagram, model_picker and the git-graph code removed.
+
+**Kept / changed:** _(author: fill in after reading every changed line)_
+**Checked:** 214 tests pass (new: Save to plan writes Branch and After; my task says when it can start and starts then; Claim saves After; a saved task's Branch starts it in the merge notification; model choice and Also me in their new places). Not checked: the page in a real browser.
+
+---
+
+## 2026-12-20 — Claim dialog laid out like A5 `ui`
+
+**Who:** kiki0518 · **Tool / model:** Claude Code, Claude Opus 5.5 · branch `feat/timeline-only` · **Related:** DECISIONS.md 2026-12-20 (the Claim dialog picks files from a folder tree)
+
+1. 「use A5 as ref to change the layout of claim issue. I hope there's tab/recommendation for the searching file part」→ AI rebuilt the dialog in two columns after `UI_ref/A5`, with a folder tree of checkboxes, suggested files (worth checking, importers, same folder) and a searchable Add a file box.
+2. 「use A5_1 as edit file list ref」→ the checklist became one function used by both dialogs; Edit file list got a Why popover per file, Reset to the original guess and Save N files; the old affected-files table was removed.
+3. 「the layout of claim issue didn't follow the UI_ref, check it and modify it」→ AI opened the dialog in headless Chrome and compared it with A5: the page CSS (`st.html(layout.CSS)` and `set_page_config`) had been deleted by mistake with the old table in step 2, so nothing was styled; restored, with a test. Then A5's header (small label, cyan #N), column divider, ruled checklist rows with a folder band, plain monospace paths, wrapping suggestions and a right-aligned footer.
+4. 「the claim issue dialog still don't follow the layout in UI_ref fix it」→ rules from edge to edge of the dialog, columns about 2:1, folders collapse, suggestions moved into the Add a file search (first, marked), the comment preview in short as in A5. (The user had been running the main folder, which is on another branch.)
+
+**Kept / changed:** _(author: fill in after reading every changed line)_
+**Checked:** 218 tests pass (4 new: grouping, suggestions, typed paths, and the Claim dialog: uncheck, add a suggestion and a searched file, folder box, only checked files posted; the Edit file list test now unchecks and searches files; the page CSS is on every page). Checked in headless Chrome against A5 and A5_1 (mock mode, real repository, nothing posted). Not checked: the look in a real browser next to A5.
+
+---
+
+## 2026-12-20 — Remove "Also me" `refactor`
+
+**Who:** kiki0518 · **Tool / model:** Claude Code, Claude Opus 5.5 · branch `feat/timeline-only` · **Related:** DECISIONS.md 2026-12-20 ("Also me" is removed)
+
+1. 「delete the "Also me" function」→ AI removed the toolbar popover, its picker and the email list from app.py, `identity.suggestions()` / `describe()` and their tests, and the README text; kept `identity.is_me()` (login and noreply) and the CLI's `--exclude-email`.
+
+**Kept / changed:** _(author: fill in after reading every changed line)_
+**Checked:** 213 tests pass (6 Also me tests removed).
+
+---
+
+## 2026-12-20 — Hover cards, details panel, Save to plan suggestions `ui`
+
+**Who:** kiki0518 · **Tool / model:** Claude Code, Claude Opus 5.5 · branch `feat/timeline-only` · **Related:** DECISIONS.md 2026-12-20 (hover card and details panel; Save to plan suggests a title and description)
+
+1. 「help me change the UI just for clicking/hover issue, use UI_ref: D1-D3, H1-H2」→ AI added `impactmap/details.py` (one set of facts for both), a floating hover card in `timeline_board.js` in place of the plain tooltip, and the Details dialog as a panel on the right; Predict files for an assigned issue with no files. Checked against the refs in headless Chrome on the RightWay repository.
+2. 「跳出來的 dialog (claim issue/edit file list)都應該要在畫面中垂直置中」→ every dialog centered with auto margins (a taller one still starts at the top and scrolls).
+3. 「save to plan 應該要給一個 processing 後 suggest 的 title 並且把原本的敘述整理成 description」, dates should be picked, remove the "no end date yet" note, After should start with the tasks that conflict, does After notify? → `task_text.py` (new prompt, rules fallback), description as `> ` lines in PLAN.md, a date range, After from tasks sharing my files. Answer: yes, the merge comment @-mentions a task's owner when a task in its After merges, if that task has a Branch, the PR is merged with a merge commit and the repository has the notify workflow.
+4. 「Owner (GitHub login) 改成 author 應該要讓人可以選擇的 會有目前 user 的 recommendation」→ an Author selectbox, me first.
+5. A KeyError in the Claim dialog's folder checkbox → its callback no longer reads its own key (not reproduced; likely a rerun in between cleared it).
+6. 「這邊的圖例可以刪掉不用顯示」→ the legend of card kinds removed.
+7. 「幫我 rebase, commit push」→ rebased onto main (#46, #47, #48): Claim and Save to plan keep #46's single commit with the sync; this branch's Claim layout and After kept.
+
+**Kept / changed:** _(author: fill in after reading every changed line)_
+**Checked:** 250 tests pass (new: `test_details.py`, `test_task_text.py`, a folder unchecks all, Save to plan's description and author). Browser (mock mode, nothing posted): hover, panel, D3 Predict files, centered dialogs, Claim folders after the rebase. Not checked: the title/description prompt with a real model.
+
+---
+
+## 2026-12-20 — PR #49 review fixes `fix`
+
+**Who:** kiki0518 · **Tool / model:** Claude Code, Claude Opus 5.5 · branch `feat/timeline-only` · **Related:** PR #49 review by bbbguji
+
+1. 「help me read the PR comment of #49 and fix it」→ AI restored the five `predictor.predict()` tests deleted with the old views (`test_bad_claude_output_falls_back`, `test_claude_off_topic`, `test_mock_does_not_call_provider`, `test_missing_key_fallback`, `test_openai_request_uses_selected_model`; only the model-picker UI test stays removed), took `impactmap/planning_page.py` out of T1 and T2 in PLAN.md, said in DECISIONS that the Also me popover was removed later that day, and fixed the spacing of `MERGE_PR_RE`.
+
+**Kept / changed:** _(author: fill in after reading every changed line)_
+**Checked:** 257 tests pass.

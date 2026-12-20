@@ -142,11 +142,6 @@ def in_flight_branches(repo, base):
     return branches
 
 
-def recent_commits(repo, ref, n):
-    """Last `n` first-parent commits of `ref`, oldest first."""
-    return git(repo, "rev-list", "--first-parent", f"-n{n}", ref).split()[::-1]
-
-
 def branch_commits(repo, base, branch):
     """(commit on `base` where `branch` forked, the branch's own commits oldest first)."""
     fork = git(repo, "merge-base", base, branch).strip()
@@ -162,6 +157,15 @@ def commit_dates(repo, shas):
         return {}
     out = git(repo, "show", "-s", "--format=%H %as", *shas)
     return dict(line.split(" ", 1) for line in out.splitlines() if " " in line)
+
+
+def commit_subjects(repo, shas):
+    """{sha: (subject, "YYYY-MM-DD")} for the given commits, in one git call (author date)."""
+    if not shas:
+        return {}
+    out = git(repo, "show", "-s", "--format=%H%x1f%s%x1f%as", *shas)
+    parts = (line.split("\x1f") for line in out.splitlines())
+    return {p[0]: (p[1], p[2]) for p in parts if len(p) == 3}
 
 
 MERGE_PR_RE = re.compile(r"^Merge pull request #(\d+) from [^/\s]+/(\S+)")
@@ -195,19 +199,6 @@ def merged_work(repo, base, since):
                       "people": people, "start": min((d for d, _ in rows), default=day), "end": day,
                       "url": "", "branch": branch})
     return items
-
-
-def commit_info(repo, shas):
-    """{sha: {"short", "subject", "author", "when"}} for the given commits, in one git call."""
-    if not shas:
-        return {}
-    out = git(repo, "show", "-s", "--format=%H%x1f%h%x1f%s%x1f%an%x1f%ar", *shas)
-    info = {}
-    for line in out.splitlines():
-        parts = line.split("\x1f")
-        if len(parts) == 5:
-            info[parts[0]] = dict(zip(("short", "subject", "author", "when"), parts[1:]))
-    return info
 
 
 # ---------- import graph (Python + JS/TS) ----------

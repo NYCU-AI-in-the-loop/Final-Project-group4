@@ -15,9 +15,13 @@ comes from its branch. One section per task:
     **Files:** `impactmap/plan.py`
     **Issue:** #41
 
+    > What the task is for, in a few lines (optional): quoted, so that no line of it can be read
+    > as a field, a heading or a code fence.
+
 A section for a GitHub issue has the issue as its id (`## #12 — Add export`) and needs no Issue
 line. Only Owner and Start are required. Without End the task lasts OPEN_DAYS; `**Closed:**` is
-the day its issue was closed. Other lines in a section are free text and are ignored.
+the day its issue was closed. Quoted lines (`> `) are its description; other lines in a section are
+free text and are ignored.
 """
 import re
 import subprocess
@@ -25,7 +29,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 
 from impactmap.github import CLOSES_RE, issue_in_branch_name
-from impactmap.repo_scan import git
+from impactmap.repo_scan import git, in_flight_branches
 
 PLAN_FILE = "PLAN.md"
 PLAN_BRANCH = "impactmap/plan"     # holds only PLAN_FILE; every change to the plan is a commit there
@@ -51,6 +55,7 @@ class Task:
     changed: list = field(default_factory=list)     # files its branch really changes: from git, never in PLAN.md
     closed: date = None      # the day its issue was closed (**Closed:**), from GitHub
     end_set: bool = True     # False: no End in PLAN.md, `end` is only OPEN_DAYS after the start
+    description: str = ""    # the section's quoted lines, without the "> "
 
     @property
     def off_plan(self):
@@ -97,6 +102,9 @@ def _sections(text):
         if heading:
             sections.append((heading[1], heading[2], {}))
             continue
+        if line.startswith(">") and sections:          # the description (">" is never a field name)
+            sections[-1][2].setdefault(">", []).append(line[1:].removeprefix(" "))
+            continue
         found = FIELD_RE.match(line.lstrip("- "))
         if found and sections:
             sections[-1][2][found[1].lower()] = found[2]
@@ -131,7 +139,8 @@ def parse(text):
         issue = re.sub(r"\D", "", fields.get("issue", "")) or (ISSUE_ID_RE.match(tid) or [None, ""])[1]
         tasks.append(Task(tid, title, fields["owner"], start, end, branch=fields.get("branch", ""),
                           after=_items(fields.get("after", "")), files=_items(fields.get("files", "")),
-                          issue=int(issue) if issue else 0, closed=closed, end_set=end_set))
+                          issue=int(issue) if issue else 0, closed=closed, end_set=end_set,
+                          description="\n".join(fields.get(">", [])).strip()))
     ids = {t.id for t in tasks}
     for t in tasks:
         unknown = [a for a in t.after if a not in ids or a == t.id]
@@ -157,6 +166,9 @@ def entry(task):
         lines.append(f"**Issue:** #{task.issue}")
     if task.closed:
         lines.append(f"**Closed:** {task.closed.isoformat()}")
+    if task.description.strip():
+        lines.append("")
+        lines += [f"> {line}".rstrip() for line in task.description.strip().splitlines()]
     return "\n".join(lines) + "\n"
 
 
@@ -324,6 +336,12 @@ def history(repo, base, tasks, prs=()):
         if ref:
             tracks[t.id] = Track(_days(git(repo, "log", "--format=%cs", f"{base}..{ref}")))
     return tracks
+
+
+def in_flight(repo, base):
+    """[(Branch, days of its commits)] for unmerged branches: what match_branches() takes."""
+    return [(b, [date.fromisoformat(d) for d in git(repo, "log", "--format=%cs", f"{base}..{b.name}").split()])
+            for b in in_flight_branches(repo, base)]
 
 
 def match_branches(tasks, status, in_flight, prs=()):

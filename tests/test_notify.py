@@ -202,3 +202,16 @@ def test_a_merged_branch_wins_and_a_branch_another_task_names_is_never_taken():
     assert linked[0].branch == '1-old' and linked[1].branch == '1-theirs'
     assert plan.link_branches(tasks, set(), {'1-theirs'})[0].branch == ''
     assert plan.link_branches([Task('T3', 'z', 'a', TODAY, TODAY)], set(), {'3-x'})[0].branch == ''   # no issue
+
+
+def test_a_saved_task_with_a_branch_line_starts_when_that_branch_is_pushed(claimed):
+    """Save to plan writes Branch (e.g. t7-gift-notes) for a task without an issue: only that
+    name links its branch, so the timeline and the merge comment can see it start and merge."""
+    from impactmap import plan
+    repo, run = claimed
+    text = (repo / 'PLAN.md').read_text() + "\n## T7 — Gift notes\n**Owner:** kiki\n**Start:** 2026-12-14\n" \
+                                             "**Branch:** t7-gift-notes\n**Files:** `shop/payments.py`\n"
+    tasks, _ = plan.parse(text)
+    assert plan.statuses(repo, 'main', tasks)['T7'] == 'not started'
+    work_on(repo, run, 't7-gift-notes')
+    assert plan.statuses(repo, 'main', tasks)['T7'] == 'in progress'

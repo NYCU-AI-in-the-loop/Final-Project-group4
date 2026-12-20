@@ -1,10 +1,10 @@
 """Keeping a page current: notice when teammates start or merge PLAN.md tasks.
 
-Used by both the Timeline and the Plan view. watch() reruns the page when a ref moves in the
+Used by the Timeline. watch() reruns the page when a ref moves in the
 local clone; changes() compares each task's status (plan.statuses(), from git) with the last
 one this browser session saw, shows a toast for each task that started or was merged, and keeps
-it highlighted for HALO_SECONDS. The state lives in the session, shared by both views, so a change
-is announced once, on whichever view is open.
+it highlighted for HALO_SECONDS. The state lives in the session, so a change
+is announced once.
 
 A local repository is seen within REFRESH_SECONDS. A GitHub URL is fetched again every
 `fetch_every` seconds while the page is open: watch() raises FETCH_KEY, which app.load_repo() uses

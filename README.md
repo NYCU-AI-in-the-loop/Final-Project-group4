@@ -2,29 +2,34 @@
 
 ## Impact Map (Group 4 prototype)
 
-Before you start, see who is touching the same code. Say what you want to do in one box, either
-a change (**"Add password reset by email"**) or an issue (**"I'm working on #12"**), and press
-Analyze. The **Who is working on what** board (a git graph with one card per teammate's unmerged
-branch, open PR, or claimed issue) then marks what collides with you:
+Before you start, see who is touching the same code. The page is one **Timeline**: a bar for each
+teammate's unmerged branch, open PR, claimed issue or planned task in `PLAN.md`. Press **Add Task**
+and either describe a change (**"Add password reset by email"**) or pick an unclaimed issue, then
+press **Analyze**. Your task is drawn as a bar of its own, and the bars that collide with it are marked:
 
-- **red**: work that edits the same files as you; **amber**: work that edits files that *import*
-  yours (no merge conflict, but your change may break it); everything else is dimmed.
-- Below the board, each collision is listed with whom to talk to, followed by your files.
+- **red**: work that edits the same files as you (or the same issue); **yellow**: work that edits
+  files that *import* yours (no merge conflict, but your change may break it); everything else is dimmed.
+- The panel under the timeline lists each collision with whom to talk to, **What to do next**, and
+  **When you can start**: for each of your files, whose task it waits for and when that is due
+  (from `PLAN.md` and git, not from the AI).
 
-For "#12", the files come from its branch or claim comment if it has one (no AI call); otherwise
-the AI predicts them from the issue. If someone else already has #12 (branch, PR, claim or
-assignment), their card is shown in red as "#12 is already taken by X". The AI picks likely files from the file list, then reads their
+For an issue, the files come from its branch or claim comment if it has one (no AI call); otherwise
+the AI predicts them from the issue. The AI picks likely files from the file list, then reads their
 code and keeps as "predicted" the ones the change will modify; the rest are listed as "worth
-checking" and do not count as collisions. If #12 is not claimed yet, **Claim #12** lets you edit the file
-list, see overlaps, and read the exact comment before it is posted to the issue (and you are
-assigned); other people's Impact Map then show it as a planned card. On your own claim,
-**Update claim #12** edits that comment instead of posting another. A free-text change is a
-private card that only you see until **Save to plan** adds it to `PLAN.md` as a new task (`T7`), with
-your files and days. With nothing entered, the board just shows who works where.
-
-The board is a canvas: drag to move, scroll or use the zoom control, ⛶ for full screen. Cards show
-only the branch name and issue number; hover for title, author, files and collisions, click for
-details, double-click to open on GitHub.
+checking" and do not count as collisions. **Review & claim #12** shows the files grouped by folder:
+uncheck the ones you won't edit (a folder's box checks or unchecks all of it, its arrow hides it), and
+search the repository's files in **Add a file**: suggested files come first (files the AI marked worth
+checking, files that import yours, files beside them), and a path not in the repository yet can be
+typed too. Next to
+it: who else edits those files, the exact comment as GitHub will show it (**Copy markdown**), the
+tasks it comes **After**, and **Assign me**. Nothing is posted before **Post comment & claim #12**
+(and you are assigned unless you unchecked it); other people's Impact Map then show it as a planned task. On your own claim,
+**Update claim #12** edits that comment instead of posting another. A described change is a
+private bar that only you see until **Save to plan** adds it to `PLAN.md` as a new task (`T7`), with
+its title, **Owner** (you by default, or a teammate's login), **After** (filled in from what its
+files wait for), **Branch** (`t7-add-password-reset-by-email`: start your branch with this name so the
+task shows as started and merged), your files and days. To plan several tasks, use Add Task and
+Save to plan once for each.
 
 Branches are linked to issues by the PR's `Closes #N` / `Fixes #N`, otherwise by the branch name
 (`issue-30`, `30-add-export`).
@@ -33,8 +38,8 @@ Branches are linked to issues by the PR's `Closes #N` / `Fixes #N`, otherwise by
 
 `PLAN.md` lives on its own branch, `impactmap/plan`, which holds only that file, so every change to
 the plan is a commit there (`git log impactmap/plan`). The first time someone saves to the plan, the
-branch is made from the base branch's `PLAN.md`. The Timeline, the Plan view and the merge notification
-all read it from there.
+branch is made from the base branch's `PLAN.md`. The Timeline and the merge notification both read it
+from there.
 
 Each time the app reads the open issues (when the repository opens, then on every fetch), it brings
 `PLAN.md` in step with GitHub, in memory only: opening a repository never writes to it. The sync is
@@ -53,23 +58,25 @@ on its End in `PLAN.md`, else 4 days after it started; a passed End is said on t
 shows up for everyone: every open page checks GitHub's branches every 5 seconds (`git ls-remote`,
 which costs no API request and needs no token for a public repository) and fetches when one moved.
 
+**Edit file list** (or click your own bar) shows your files as the same checklist, with **Why** on each
+file: how it was picked, its confidence, other branches that touch it, recent editors and CODEOWNERS.
+**Reset to the original guess** goes back to the AI's list.
+
 After **Add Task**, drag either end of your own bar to change its days (whole days, from today).
 They stay in your browser until **Claim #12** saves them as #12's Start and End in `PLAN.md`, or
-**Save to plan** saves a free-text task with them (without dragging, it gets no End). New tasks on the
-Plan view are saved straight to the plan branch.
+**Save to plan** saves a free-text task with them (without dragging, it gets no End, unless it comes After
+another task: then it starts when that one ends).
 
 Writing needs a token with **Contents: Read and write** (see below). Without one, or with
 `IMPACTMAP_PLAN_WRITE=0`, nothing is committed and the page shows the synced plan anyway; only a
 Save to plan or Claim that could not be saved says so. A local path commits to its local `impactmap/plan` branch
-(without checking it out) only when you save tasks (Save to plan, or the Plan view).
+(without checking it out) only when you save tasks (Save to plan).
 
 Your own work is left out of the warnings. Your GitHub login is the GitHub token's account (no token:
 no login, so nothing is hidden by login). Git commits record a name and an email, not a GitHub
 login, so only exact matches are hidden automatically: commits whose author name is your login, or
-that use your GitHub noreply email (`login@users.noreply.github.com` or `123+login@…`). Pick your
-other commit emails under **Also me** at the top of the results (likely ones are marked "maybe you",
-never pre-selected), or type one in and press Enter. The table and the board update without a new
-AI call. A line above the list says what is hidden right now. The base branch is `IMPACTMAP_BASE`
+that use your GitHub noreply email (`login@users.noreply.github.com` or `123+login@…`). Commits
+from your other emails count as a teammate's (the CLI takes them with `--exclude-email`). The base branch is `IMPACTMAP_BASE`
 or the repository's default branch; recent authors are those of the last 90 days.
 
 ### Setup and run
@@ -103,12 +110,12 @@ the results page without an API key: the AI step returns a fixed sample, everyth
 When a pull request is merged, a GitHub Action (`.github/workflows/notify-on-merge.yml`) comments
 on it and @-mentions the owners of `PLAN.md` tasks that were waiting for it: tasks that change the
 same files, or that list it under **After**. Each line says which files can start now and which
-still wait for someone else. Who waited comes from `PLAN.md` and git, the same steps the Plan view
-shows, never from the AI. Nothing is posted when nobody waited; a re-run does not post twice. The
+still wait for someone else. Who waited comes from `PLAN.md` and git, the same steps as **When you can start**
+on the Timeline, never from the AI. Nothing is posted when nobody waited; a re-run does not post twice. The
 Action uses the token GitHub gives it, so nothing goes in `.env`. Pull requests from forks get a
 read-only token and are not commented on.
 
-A task's branch is its **Branch** line in `PLAN.md`. A task from **Claim #12** or **Save to plan** has
+A task's branch is its **Branch** line in `PLAN.md`. **Save to plan** writes one. A task from **Claim #12** has
 none; it gets #12's branch instead: one named like `12-add-export` or `issue-12`, or a pull request
 that says `Closes #12`. A claim's files are written to its `#12` section as **Files**, so a teammate
 who plans the same files is told when it merges. Open pages also show a toast ("alice merged #12 …")
@@ -137,11 +144,11 @@ python -m impactmap.notify --repo repos/bookshop --event event.json --dry-run
 - `impactmap/github.py`: clone a GitHub URL and fetch open PR heads; read issues and claim comments,
   link branches to issues, post/update a claim comment
 - `impactmap/claims.py`: claim comment format (`<!-- impactmap:v1 {...} -->`), build and parse
-- `impactmap/diagram.py`: cards (who works on what) and their positions on the git graph
-- `impactmap/team_diagram.py` / `team_diagram.js`: draws the diagram with Cytoscape.js (loaded from jsDelivr)
+- `impactmap/diagram.py`: cards (who works on what) and their collisions
+- `impactmap/timeline.py` / `timeline_board.js`: the Timeline's bars, drawn as HTML; drag your own bar's ends
+- `impactmap/plan.py`, `plan_sync.py`, `schedule_text.py`: `PLAN.md` tasks, their status from git, and when each file is free
 - `impactmap/context.py`: repo docs for the AI (README/AGENTS.md/CLAUDE.md... at the root and one level down, cleaned and size-capped)
 - `impactmap/safety.py`: keeps secrets out of what is sent to the AI (skips `.env`/key files, hides key-like strings)
-- `impactmap/model_picker.py` / `model_picker.js`: model dropdown with individually disabled options
 - `impactmap/notify.py` and `.github/workflows/notify-on-merge.yml`: the merge comment for teammates who waited
 - `app.py` Streamlit UI, `impactmap/cli.py` CLI
 - `PROMPT_CARD.md`: what the AI step does, how it is prompted, how it fails; `CLAUDE.md`: rules for AI coding agents in this repo
@@ -181,8 +188,8 @@ Never commit `.env` (already gitignored).
 |---|---|---|
 | Read open PRs, issues and claim comments of a **public** repo | Works, but only 60 requests per hour; each issue with comments costs one request, so you hit the limit quickly | 5,000 requests per hour |
 | Read a **private** repo (e.g. our team repo if it is private) | Not possible | Works |
-| Plan view fetches from GitHub again while it is open | When a branch on GitHub moves, else every 5 minutes; each fetch costs several requests, so several tabs or using the Analysis view at the same time can hit the limit | When a branch moves, else every minute |
-| Know which work is yours (left out of the warnings) | Only through emails picked under **Also me** | The token's login |
+| The Timeline fetches from GitHub again while it is open | When a branch on GitHub moves, else every 5 minutes; each fetch costs several requests, so several tabs at the same time can hit the limit | When a branch moves, else every minute |
+| Know which work is yours (left out of the warnings) | Not possible | The token's login |
 | **Claim #12** (post the claim comment, assign yourself) | Not possible | Needs "Issues: Read and write" |
 | Commit `PLAN.md` to the `impactmap/plan` branch (sync with issues, saved tasks and dates) | Not possible: the synced plan is shown, not saved | Needs "Contents: Read and write" |
 | See a teammate's new task, branch or merge within about 5 seconds | Works for a public repo (`git ls-remote` is not an API request) | Also for a private repo |
@@ -205,32 +212,21 @@ The token is only for the API. Cloning a private repo uses your normal git crede
 HTTPS credential helper), which the app does not manage.
 
 The UI requires Streamlit 1.67 or newer, including its v2 custom-component API for
-the model dropdown. Install dependencies with `uv pip install -r requirements.txt`, then restart
+the timeline. Install dependencies with `uv pip install -r requirements.txt`, then restart
 `streamlit run app.py` after editing `.env`. Existing shell environment variables take
 precedence over `.env`; update/unset those if settings appear unchanged.
 
-Select **Model** next to **Analyze**. Selection alone makes no API request. Analyze
-uses that selection, and results retain the provider/model that produced them.
-`AI_PROVIDER` sets the preferred initial selection. If that provider has no key, the UI
-initially selects the other configured provider. Invalid or blank `AI_PROVIDER` values
-show a warning and default to OpenAI, subject to the same key-availability check.
-The selected provider's model environment variable overrides its default.
+In **Add Task**, an **AI model** choice appears when keys for both providers are set. Choosing makes
+no API request; Analyze uses it, and results keep the provider/model that produced them.
+`AI_PROVIDER` sets the initial choice. If that provider has no key, the other configured provider
+is used. Invalid or blank `AI_PROVIDER` values show a warning and default to OpenAI, subject to the
+same key check. The selected provider's model environment variable overrides its default.
 
 Only one API key is required. Missing, empty, and whitespace-only values count as unset;
-keys can come from `.env` or the shell environment. The UI behaves as follows:
-
-| Configured keys | Model dropdown | Analyze |
-| --- | --- | --- |
-| OpenAI only | OpenAI selected; `Claude (Missing API key)` disabled | Enabled |
-| Claude only | Claude selected; `OpenAI (Missing API key)` disabled | Enabled |
-| Both | Both selectable | Enabled |
-| Neither | Both options disabled; `Missing API key` placeholder | Disabled |
-
-When neither key is configured, a warning explains how to set either key in `.env`,
-even if loading the repository fails. With one key configured, only the unavailable
-option carries the missing-key notice. A configured key means a nonblank value; this
-check does not verify API credentials or credits. A server-side check also prevents
-analysis if the selected provider's key is missing at submission time.
+keys can come from `.env` or the shell environment. With no key, Add Task shows "Missing API key"
+and Analyze is disabled. A configured key means a nonblank value; this check does not verify API
+credentials or credits. A server-side check also prevents analysis if the selected provider's key
+is missing at submission time.
 
 CLI options override environment settings:
 
@@ -239,9 +235,9 @@ python -m impactmap.cli "Add password reset" --provider claude
 python -m impactmap.cli "Add password reset" --provider openai --model gpt-6-luna
 ```
 
-`IMPACTMAP_MOCK=1` disables the model selector and uses fixed sample predictions;
+`IMPACTMAP_MOCK=1` shows the model choice disabled and uses fixed sample predictions;
 it keeps Analyze enabled even without keys, hides missing-key notices, and makes no model API calls. Set it to `0` for real AI. Git/PR conflict analysis,
-CODEOWNERS, recent editors, dependencies, tables and graphs work with either provider.
+CODEOWNERS, recent editors, dependencies, and the timeline work with either provider.
 
 Each analysis makes two model calls. The first picks up to 15 files from the paths and docs.
 The second (code check) sends the code of those files, at most 8,000 characters each and 50,000 in

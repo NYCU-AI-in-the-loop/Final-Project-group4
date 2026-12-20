@@ -6,7 +6,7 @@ Run by .github/workflows/notify-on-merge.yml when a pull request is merged:
     python -m impactmap.notify --dry-run    # prints the comment instead of posting it
 
 Who waited comes from PLAN.md (on the plan branch, plan.PLAN_BRANCH) and git, the same steps the
-Plan view shows. The comment goes on the
+Timeline shows under "When you can start". The comment goes on the
 merged pull request and @-mentions the owners of the waiting tasks, so GitHub notifies them (by
 email too, if they have that on). Standard library only: the workflow needs no pip install.
 """
@@ -36,7 +36,7 @@ def unblocked(tasks, status, merged_ids, today):
     `files`: its files that waited (empty when it only comes After the merged task). `still`:
     [(task, files)] other unfinished tasks that some of those files still wait for. "Waited" means a
     step of the task had a merged task among its blockers while that one was in progress, as the
-    Plan view showed it before the merge.
+    Timeline showed it before the merge.
     """
     before = {**status, **{i: "in progress" for i in merged_ids}}
     after = {**status, **{i: "done" for i in merged_ids}}
@@ -94,7 +94,7 @@ def body(merged, waiting):
             line += (f" comes after it in {plan.PLAN_FILE}" + (f", and after {', '.join(rest)} too." if rest
                                                                 else " and can start now."))
         lines.append(line)
-    lines += ["", f"_From `{plan.PLAN_FILE}` and git by Impact Map. The Plan view shows the details._"]
+    lines += ["", f"_From `{plan.PLAN_FILE}` and git by Impact Map. The Timeline in Impact Map shows the details._"]
     return "\n".join(lines)
 
 

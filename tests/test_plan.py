@@ -206,166 +206,6 @@ def test_an_open_pull_request_counts_as_in_progress(repo):
     assert plan.statuses(repo, "main", tasks, prs)["T2"] == "in progress"
 
 
-def test_ui_plan_view_shows_steps_and_drafts_tasks_that_follow_each_other(monkeypatch, repo):
-    import dotenv
-    from streamlit.testing.v1 import AppTest
-    from impactmap import github, planning_page
-    monkeypatch.setattr(dotenv, 'load_dotenv', lambda *a, **k: None)
-    monkeypatch.setattr(github, 'open_issues', lambda owner, name: [])
-    monkeypatch.setattr(github, 'current_login', lambda: 'hans')
-    monkeypatch.setattr(planning_page, '_today', lambda: TODAY)
-    monkeypatch.setenv('IMPACTMAP_MOCK', '1')
-    app = AppTest.from_file('../app.py', default_timeout=30)
-    app.session_state['repo'], app.session_state['view'] = str(repo), 'Plan'   # as after the start page
-    app.run()
-    assert not app.exception
-    table = app.dataframe[0].value
-    assert list(table['status']) == ['done', 'in progress', 'not started']
-
-    # The sentence is analyzed by itself (mock mode falls back to keywords on this repository).
-    next(t for t in app.text_input if t.label == 'Task').input('Draw arrows').run()
-    assert any('predicted by keyword' in c.value for c in app.caption)   # mock covers another repo
-    next(t for t in app.text_area if t.label.startswith('Files')).input('impactmap/plan.py').run()
-    assert not app.exception
-    steps = app.info[0].value       # T1 is done; T3 starts tomorrow on the same file: go first
-    assert '**Next:** start now with `impactmap/plan.py`' in steps and "T3 starts 12/15" in steps
-    assert not app.code                           # nothing to publish until it is added
-    next(b for b in app.button if b.label == 'Add to plan as a draft').click().run()
-    assert not app.exception
-    section = app.code[0].value
-    assert '## T4 — Draw arrows' in section and '**Owner:** hans' in section
-    assert '**Start:** 2026-12-14' in section and '**After:**' not in section
-    assert list(app.dataframe[0].value['status']) == ['done', 'in progress', 'not started', 'draft']
-    assert next(t for t in app.text_input if t.label == 'Task').value == ''      # form emptied
-    assert any(i.value.startswith('**T4 Draw arrows** (draft)') for i in app.info)   # my next step, on top
-
-    # A second draft on the same file waits for the first one.
-    next(t for t in app.text_input if t.label == 'Task').input('Label arrows').run()
-    next(t for t in app.text_area if t.label.startswith('Files')).input('impactmap/plan.py').run()
-    assert any("**Next:** wait for hans's T4" in i.value for i in app.info)
-    next(b for b in app.button if b.label == 'Add to plan as a draft').click().run()
-    assert '## T5 — Label arrows' in app.code[0].value and '**After:** T4' in app.code[0].value
-
-    next(b for b in app.button if b.label == 'Clear drafts').click().run()
-    assert not app.code and list(app.dataframe[0].value['status']) == ['done', 'in progress', 'not started']
-
-
-def test_ui_a_new_task_is_predicted_by_itself_and_can_be_predicted_again(monkeypatch, repo):
-    import dotenv
-    from streamlit.testing.v1 import AppTest
-    from impactmap import github, planning_page
-    from impactmap.analyze import ImpactRow, Report
-    monkeypatch.setattr(dotenv, 'load_dotenv', lambda *a, **k: None)
-    monkeypatch.setattr(github, 'open_issues', lambda owner, name: [])
-    monkeypatch.setattr(github, 'current_login', lambda: 'hans')
-    monkeypatch.setattr(planning_page, '_today', lambda: TODAY)
-    monkeypatch.delenv('IMPACTMAP_MOCK', raising=False)
-    monkeypatch.delenv('OPENAI_API_KEY', raising=False)
-    monkeypatch.setenv('AI_PROVIDER', 'openai')
-    monkeypatch.setenv('ANTHROPIC_API_KEY', 'test-placeholder')
-    calls = []
-
-    def fake_analyze(repo_path, text, **kwargs):
-        calls.append((text, kwargs))
-        rows = [ImpactRow('app.py', 'predicted', 'r', 0.9, 'ai', [], [], []),
-                ImpactRow('README.md', 'worth checking', 'r', 0.4, 'ai', [], [], [])]
-        return Report(rows, [], [], 'ai', warnings=['Dropped made/up.py: not in the repository.'],
-                      provider='claude', model='claude-haiku-5-5')
-    monkeypatch.setattr(planning_page, 'analyze', fake_analyze)
-
-    app = AppTest.from_file('../app.py', default_timeout=30)
-    app.session_state['repo'], app.session_state['view'] = str(repo), 'Plan'   # as after the start page
-    app.run()
-    assert not calls                              # nothing to predict from yet
-    next(t for t in app.text_input if t.label == 'Task').input('Notify kiki').run()
-    assert not app.exception
-    assert calls[0][0] == 'Notify kiki' and calls[0][1]['provider'] == 'claude'   # the one with a key
-    files = next(t for t in app.text_area if t.label.startswith('Files'))
-    assert files.value == 'app.py'                # only files it will edit, not "worth checking"
-    assert any('1 file predicted by ai, claude claude-haiku-5-5' in c.value for c in app.caption)
-    assert any('made/up' in w.value for w in app.warning)
-    # kiki's T2 is in progress on app.py: wait, or build on her branch.
-    assert "wait for kiki's T2, due 12/15, or start now on top of `notify`" in app.info[0].value
-    app.run()
-    assert len(calls) == 1                        # not asked again on a rerun
-    next(b for b in app.button if b.label == 'Predict files again').click().run()
-    assert len(calls) == 2
-    next(b for b in app.button if b.label == 'Add to plan as a draft').click().run()
-    assert '**Start:** 2026-12-15' in app.code[0].value and '**After:** T2' in app.code[0].value
-
-
-def test_ui_an_analysis_opens_on_the_plan_view_without_asking_the_ai_again(monkeypatch, repo):
-    import dotenv
-    from streamlit.testing.v1 import AppTest
-    from impactmap import analyze as analyze_module, github, planning_page
-    from impactmap.analyze import ImpactRow, Report
-    monkeypatch.setattr(dotenv, 'load_dotenv', lambda *a, **k: None)
-    monkeypatch.setattr(github, 'open_issues', lambda owner, name: [])
-    monkeypatch.setattr(github, 'current_login', lambda: 'hans')
-    monkeypatch.setattr(planning_page, '_today', lambda: TODAY)
-    monkeypatch.setenv('IMPACTMAP_MOCK', '1')
-    rows = [ImpactRow('app.py', 'predicted', 'r', 0.9, 'ai', [], [], []),
-            ImpactRow('README.md', 'worth checking', 'r', 0.4, 'ai', [], [], [])]
-    monkeypatch.setattr(analyze_module, 'analyze',
-                        lambda *a, **k: Report(rows, [], [], 'ai', provider='claude', model='claude-haiku-5-5'))
-    plan_calls = []
-    monkeypatch.setattr(planning_page, 'analyze', lambda *a, **k: plan_calls.append(a))
-
-    app = AppTest.from_file('../app.py', default_timeout=30)
-    app.session_state['repo'], app.session_state['view'] = str(repo), 'Analyze'   # as after the start page
-    app.run()
-    app.text_area[0].input('  Email a receipt\nafter payment')
-    next(b for b in app.button if b.label == 'Analyze').click().run()
-    assert not app.exception
-    next(b for b in app.button if b.label == 'Plan this task').click().run()
-    assert not app.exception
-    assert app.segmented_control[0].value == 'Plan'
-    assert next(t for t in app.text_input if t.label == 'Task').value == 'Email a receipt'
-    assert next(t for t in app.text_area if t.label.startswith('Files')).value == 'app.py'   # not "worth checking"
-    assert any('1 file predicted on the Analysis view by ai, claude claude-haiku-5-5' in c.value for c in app.caption)
-    assert "wait for kiki's T2" in app.info[0].value    # the plan's steps use the files at once
-    assert not plan_calls                                # the Analysis view's answer, not a new one
-    next(b for b in app.button if b.label == 'Add to plan as a draft').click().run()
-    assert '## T4 — Email a receipt' in app.code[0].value and '`app.py`' in app.code[0].value
-
-
-def _plan_view(repo, issues, me="hans"):
-    from impactmap import planning_page
-    planning_page.show(repo, "main", [], me, issues=issues)
-
-
-@pytest.fixture
-def no_ai(monkeypatch):
-    """The form asks the AI as soon as a task is typed: answer with no files, and fix today."""
-    from impactmap import planning_page
-    from impactmap.analyze import Report
-    monkeypatch.setattr(planning_page, 'analyze', lambda *a, **k: Report([], [], [], 'ai'))
-    monkeypatch.setattr(planning_page, '_provider', lambda: ('claude', 'fake'))
-    monkeypatch.setattr(planning_page, '_today', lambda: TODAY)
-
-
-def test_ui_picking_an_issue_fills_the_task_and_links_the_branch_and_section(repo, no_ai):
-    from streamlit.testing.v1 import AppTest
-    issues = [{"number": 30, "title": "Add export to CSV"}]
-    app = AppTest.from_function(_plan_view, args=(str(repo), issues), default_timeout=30).run()
-    next(s for s in app.selectbox if s.label == 'Issue (optional)').set_value(30).run()
-    assert not app.exception
-    assert next(t for t in app.text_input if t.label == 'Task').value == 'Add export to CSV'
-    assert next(t for t in app.text_input if t.label == 'Branch').value == '30-add-export-to-csv'
-    next(b for b in app.button if b.label == 'Add to plan as a draft').click().run()
-    section = app.code[0].value
-    assert '**Owner:** hans' in section and '**Issue:** #30' in section
-    assert '**Branch:** 30-add-export-to-csv' in section
-
-
-def test_example_buttons_fill_the_task(monkeypatch, repo, no_ai):
-    from streamlit.testing.v1 import AppTest
-    monkeypatch.setenv('IMPACTMAP_EXAMPLES', 'Add export | Fix login')
-    app = AppTest.from_function(_plan_view, args=(str(repo), []), default_timeout=30).run()
-    next(g for g in app.button_group if g.label == 'Try an example').set_value('Fix login').run()
-    assert next(t for t in app.text_input if t.label == 'Task').value == 'Fix login'
-
-
 def test_demo_repository_has_every_status(tmp_path):
     from demo.make_demo_repo import build
     path = build(tmp_path / "bookshop", today=date(2026, 12, 14))
@@ -410,27 +250,6 @@ def test_demo_teammates_start_and_merge_and_saved_drafts_reach_plan_md(tmp_path)
     assert warnings == [] and tasks[-1].id == "T7" and tasks[-1].owner == "bob"
 
 
-def test_ui_demo_repository_saves_drafts_and_announces_merged_tasks(tmp_path, no_ai):
-    from streamlit.testing.v1 import AppTest
-    from demo.act import act
-    from demo.make_demo_repo import build
-    path = str(build(tmp_path / "bookshop", today=TODAY))
-    app = AppTest.from_function(_plan_view, args=(path, [], "bob"), default_timeout=30).run()
-    assert app.info[0].value.startswith('**T3 Filter search results by price** (in progress)')
-    next(t for t in app.text_input if t.label == 'Task').input('Pay with a saved card').run()
-    next(t for t in app.text_area if t.label.startswith('Files')).input('shop/orders.py').run()
-    next(b for b in app.button if b.label == 'Add to plan as a draft').click().run()
-    next(b for b in app.button if b.label == 'Save to PLAN.md').click().run()
-    assert not app.exception and not app.error
-    tasks, _ = plan.read(path, "main")
-    assert tasks[-1].title == 'Pay with a saved card'
-    assert 'draft' not in list(app.dataframe[0].value['status'])
-
-    act(path, "merge", "T2")
-    app.run()
-    assert any('alice merged T2 Coupon codes at checkout' in t.value for t in app.toast)
-
-
 def test_file_names_with_spaces_stay_whole():
     tasks, _ = plan.parse("## T1 — x\n**Owner:** a\n**Start:** 2026-12-15\n**End:** 2026-12-15\n"
                           "**Files:** `docs/My File.md`, `app.py`\n")
@@ -459,47 +278,11 @@ def test_two_people_saving_the_same_new_id_both_keep_their_task(tmp_path):
     assert warnings == [] and [t.title for t in tasks[-2:]] == ["Alice task", "Bob task"]
 
 
-def test_ui_a_draft_whose_id_was_saved_by_someone_else_moves_to_the_next_id(tmp_path, no_ai):
-    from streamlit.testing.v1 import AppTest
-    from demo.make_demo_repo import build
-    path = str(build(tmp_path / "bookshop", today=TODAY))
-    bob = AppTest.from_function(_plan_view, args=(path, [], "bob"), default_timeout=30).run()
-    next(t for t in bob.text_input if t.label == 'Task').input('Bob task').run()
-    next(b for b in bob.button if b.label == 'Add to plan as a draft').click().run()
-    tid = plan.next_id(plan.read(path, "main")[0])
-    plan.append(path, "main", [Task(tid, "Alice task", "alice", TODAY, TODAY)], "alice")
-    bob.run()
-    assert not bob.exception
-    assert f'## T{int(tid[1:]) + 1} — Bob task' in bob.code[0].value
-    next(b for b in bob.button if b.label == 'Save to PLAN.md').click().run()
-    assert [t.title for t in plan.read(path, "main")[0][-2:]] == ["Alice task", "Bob task"]
-
-
-def test_ui_after_an_ai_error_the_next_task_is_predicted_again(repo, monkeypatch):
-    from streamlit.testing.v1 import AppTest
-    from impactmap import planning_page
-    from impactmap.analyze import ImpactRow, Report
-    from impactmap.predictor import OffTopic
-    monkeypatch.setattr(planning_page, '_provider', lambda: ('claude', 'fake'))
-    monkeypatch.setattr(planning_page, '_today', lambda: TODAY)
-    answers = {'Log out idle users': ['app.py'], 'Add a wishlist page': ['README.md']}
-
-    def fake_analyze(repo_path, text, **kwargs):
-        if text not in answers:
-            raise OffTopic("This does not describe a change to the code.")
-        return Report([ImpactRow(f, 'predicted', 'r', 0.9, 'ai', [], [], []) for f in answers[text]], [], [], 'ai')
-    monkeypatch.setattr(planning_page, 'analyze', fake_analyze)
-    app = AppTest.from_function(_plan_view, args=(str(repo), []), default_timeout=30).run()
-    for text in ('Log out idle users', 'What is the weather today?', 'Add a wishlist page'):
-        next(t for t in app.text_input if t.label == 'Task').input(text).run()
-    assert next(t for t in app.text_area if t.label.startswith('Files')).value == 'README.md'
-
-
 def test_a_task_in_progress_with_free_files_is_told_to_carry_on():
-    from impactmap import planning_page
+    from impactmap import schedule_text
     steps = [plan.Step(["app.py"], [], TODAY, [])]
-    assert 'Start any time' in planning_page._step_lines(steps, {})[0]
-    assert 'Start any time' not in planning_page._step_lines(steps, {}, started=True)[0]
+    assert 'Start any time' in schedule_text.step_lines(steps, {})[0]
+    assert 'Start any time' not in schedule_text.step_lines(steps, {}, started=True)[0]
 
 
 def test_the_demo_reset_clears_read_only_files(tmp_path):
@@ -533,25 +316,6 @@ def shop(tmp_path):
     return build(tmp_path / 'bookshop', today=TODAY)
 
 
-def _plan_page(repo, me, also_me=()):
-    from impactmap import planning_page
-    planning_page.show(repo, "main", [], me, also_me=also_me)
-
-
-def _open(shop, me, also_me=()):
-    from streamlit.testing.v1 import AppTest
-    app = AppTest.from_function(_plan_page, args=(str(shop), me, also_me), default_timeout=30).run()
-    assert not app.exception
-    return app
-
-
-def _type(app, title, files):
-    next(t for t in app.text_input if t.label == 'Task').input(title).run()
-    next(t for t in app.text_area if t.label.startswith('Files')).input(files).run()
-    assert not app.exception
-    return app.info[-1].value
-
-
 def test_match_branches_fills_changed_files_and_keeps_the_rest_apart():
     from impactmap.repo_scan import Branch
     tasks = [Task("T1", "Login", "carol", TODAY, TODAY, branch="fix/login", files=["auth.py", "db.py"]),
@@ -581,46 +345,6 @@ def test_a_file_changed_outside_the_plan_holds_up_a_task_like_a_planned_one():
     assert plan.notes([carol], {"T4": "in progress"}, TODAY) == {"T4": "changes 1 file not in its plan"}
 
 
-def test_ui_a_branch_that_is_not_in_the_plan_is_drawn_and_its_files_are_not_called_free(shop, no_ai):
-    _edit(shop, 'zoe/hotfix', 'shop/catalog.py', 'zoe')
-    app = _open(shop, 'bob')
-    table = app.dataframe[0].value
-    row = table[table['status'] == 'not in the plan'].iloc[0]
-    assert (row['owner'], row['branch'], row['changed, not in plan']) == ('zoe', 'zoe/hotfix', 'shop/catalog.py')
-    steps = _type(app, 'Sort the catalog', 'shop/catalog.py')
-    assert 'Check with zoe first: `shop/catalog.py` is already changed on `zoe/hotfix`' in steps
-    assert 'Start any time' not in steps and 'start now' not in steps
-    steps = _type(app, 'Sort the catalog', 'shop/catalog.py\nshop/db.py')
-    assert 'start now with `shop/db.py`.' in steps and 'Check with zoe first' in steps
-
-
-def test_ui_a_file_changed_outside_its_plan_says_so(shop, no_ai):
-    _edit(shop, 'fix/4-login-timeout', 'shop/catalog.py', 'carol', new=False)
-    steps = _type(_open(shop, 'bob'), 'Sort the catalog', 'shop/catalog.py')
-    assert "wait for carol's T4" in steps
-    assert "`shop/catalog.py` is already changed on T4's branch, not in its plan" in steps
-
-
-def test_ui_a_colliding_branch_that_is_not_in_the_plan_changes_the_headline(shop, no_ai):
-    _edit(shop, 'zoe/hotfix', 'shop/search.py', 'zoe')
-    headline = _open(shop, 'bob').info[0].value
-    assert 'T3' in headline and 'Check with zoe first' in headline and 'nobody else' not in headline
-    assert 'carry on with `shop/models.py`' in headline
-
-
-def test_ui_my_own_branch_that_is_not_in_the_plan_is_no_collision(shop, no_ai):
-    _edit(shop, 'zoe/hotfix', 'shop/catalog.py', 'Zoe Z')
-    assert 'Check with' in _type(_open(shop, 'zoe1'), 'Sort the catalog', 'shop/catalog.py')
-    steps = _type(_open(shop, 'zoe1', ('zoe@example.com',)), 'Sort the catalog', 'shop/catalog.py')
-    assert 'Start any time' in steps
-
-
-def test_ui_a_repository_without_plan_md_still_shows_its_branches(shop, no_ai):
-    run(shop, 'rm', '-q', 'PLAN.md')
-    run(shop, 'commit', '-qm', 'no plan')
-    assert set(_open(shop, 'bob').dataframe[0].value['status']) == {'not in the plan'}
-
-
 def test_a_branch_with_its_own_history_does_not_hide_the_others(shop):
     from impactmap.repo_scan import in_flight_branches
     _edit(shop, 'zoe/hotfix', 'shop/catalog.py', 'zoe')
@@ -629,30 +353,6 @@ def test_a_branch_with_its_own_history_does_not_hide_the_others(shop):
     run(shop, 'checkout', '-q', 'main')
     names = [b.name for b in in_flight_branches(shop, 'main')]
     assert 'zoe/hotfix' in names and 'gh-pages' not in names
-
-
-def test_ui_also_me_can_be_picked_on_the_plan_view(monkeypatch, shop, no_ai):
-    import dotenv
-    from streamlit.testing.v1 import AppTest
-    from impactmap import github
-    _edit(shop, 'zoe/hotfix', 'shop/search.py', 'Zoe Z')
-    monkeypatch.setattr(dotenv, 'load_dotenv', lambda *a, **k: None)
-    import streamlit as st
-    monkeypatch.setattr(github, 'current_login', lambda: 'bob')     # the token's login
-    monkeypatch.setenv('IMPACTMAP_MOCK', '1')
-    monkeypatch.setenv('IMPACTMAP_BASE', 'main')
-    st.cache_data.clear()                                        # my_login is cached per token
-    app = AppTest.from_file('../app.py', default_timeout=30)
-    app.session_state['repo'] = str(shop)                        # as after the start page
-    app.query_params['view'] = 'Plan'
-    app.run()
-    assert 'Check with Zoe Z first' in app.info[0].value
-    picker = next(m for m in app.multiselect if m.label.startswith('Also me'))
-    picker.set_value(['zoe@example.com']).run()
-    assert not app.exception and 'Carry on' in app.info[0].value
-    app.segmented_control[0].set_value('Analyze').run()           # both views share the picks
-    app.segmented_control[0].set_value('Plan').run()
-    assert not app.exception and 'Carry on' in app.info[0].value
 
 
 def test_tasks_on_one_branch_do_not_wait_for_each_other():
@@ -676,74 +376,40 @@ def test_a_renamed_file_counts_under_its_old_name_too(shop):
 
 
 def test_only_the_first_unplanned_branches_are_named():
-    from impactmap import planning_page
+    from impactmap import schedule_text
     talk = [(plan.Unplanned(f"fix/{n}", f"fix/{n}", f"dev{n}", "", ["a.py"], [TODAY]), ["a.py"]) for n in range(4)]
-    text = planning_page._check_first(talk)
+    text = schedule_text.check_first(talk)
     assert "dev1" in text and "dev2" not in text and "2 more branches outside the plan also change these files" in text
 
 
-def test_ui_two_tasks_that_both_changed_a_file_are_not_told_to_wait_for_each_other(shop, no_ai):
-    _edit(shop, 'feat/3-search-filters', 'README.md', 'bob', new=False)
-    assert 'Carry on' in _open(shop, 'bob').info[0].value               # only bob changed it so far
-    _edit(shop, 'feat/2-coupon-codes', 'README.md', 'alice', new=False)
-    for me, other, theirs in (('bob', 'alice', 'T2'), ('alice', 'bob', 'T3')):
-        headline = _open(shop, me).info[0].value
-        assert f"Agree with {other} who merges first: `README.md` is already changed on your branch and on {theirs}'s." in headline
-        assert 'wait for' not in headline
+# --- When my task can start (schedule_text.for_files, shown under my task on the timeline) ---
+
+def _when(shop, files, mine=lambda o: False):
+    """The step lines the timeline shows for a task on `files` in the demo repository."""
+    from impactmap import schedule_text
+    tasks, _ = plan.read(shop, 'main')
+    found = schedule_text.for_files(shop, 'main', tasks, [], plan.in_flight(shop, 'main'), files, TODAY, mine)
+    return "\n".join(schedule_text.step_lines(found["steps"], found["status"], talk=found["talk"]))
 
 
-def test_ui_a_github_plan_view_fetches_again_and_keeps_the_last_data_when_that_fails(monkeypatch, repo, no_ai):
-    import dotenv
-    import streamlit as st
-    from streamlit.testing.v1 import AppTest
-    from impactmap import github, planning_page
-    calls = []
-
-    def prepare(url):
-        calls.append(url)
-        if calls.count(url) > 2:
-            raise RuntimeError('offline')
-        return str(repo), [], []
-
-    st.cache_data.clear()
-    monkeypatch.setattr(dotenv, 'load_dotenv', lambda *a, **k: None)
-    monkeypatch.setattr(github, 'prepare', prepare)
-    monkeypatch.setattr(github, 'open_issues', lambda owner, name: calls.append('issues') or [])
-    monkeypatch.setattr(github, 'issue_claims', lambda *a: calls.append('comments') or ({}, []))
-    monkeypatch.setattr(github, 'current_login', lambda: 'hans')
-    monkeypatch.setattr(planning_page, '_today', lambda: TODAY)
-    monkeypatch.delenv('GITHUB_TOKEN', raising=False)
-    monkeypatch.setenv('IMPACTMAP_MOCK', '1')
-    monkeypatch.setenv('IMPACTMAP_BASE', 'main')
-    url = 'https://github.com/octo/shop'
-    app = AppTest.from_file('../app.py', default_timeout=30)
-    app.session_state['repo'], app.session_state['view'] = url, 'Plan'     # as after the start page
-    app.run()
-    assert not app.exception and calls.count(url) == 1
-    assert any('fetches from GitHub every 5 minutes' in c.value for c in app.caption)
-    assert 'comments' not in calls            # the Plan view reads the issue list only: 2 requests a fetch
-
-    app.session_state['plan_fetched_at'] = 0          # 5 minutes have passed
-    app.run()
-    assert not app.exception and calls.count(url) == 2
-    fetched_at = app.session_state['repo_last'][3]
-    app.run()                                          # a rerun without a fetch keeps the fetch's time
-    assert app.session_state['repo_last'][3] == fetched_at
-
-    app.session_state['plan_fetched_at'] = 0          # and again, but now GitHub cannot be reached
-    app.run()
-    assert not app.exception and calls.count(url) == 3
-    assert any(f'Could not fetch from GitHub again (offline); showing what was fetched at {fetched_at:%H:%M}'
-               in w.value for w in app.warning)
-    assert list(app.dataframe[0].value['status']) == ['done', 'in progress', 'not started']   # last data kept
-    app.run()
-    assert calls.count(url) == 3                       # not tried again on every rerun
-    assert 'comments' not in calls
+def test_a_branch_that_is_not_in_the_plan_makes_its_files_not_free(shop):
+    _edit(shop, 'zoe/hotfix', 'shop/catalog.py', 'zoe')
+    steps = _when(shop, ['shop/catalog.py'])
+    assert 'Check with zoe first: `shop/catalog.py` is already changed on `zoe/hotfix`' in steps
+    assert 'Start any time' not in steps and 'start now' not in steps
+    steps = _when(shop, ['shop/catalog.py', 'shop/db.py'])
+    assert 'start now with `shop/db.py`.' in steps and 'Check with zoe first' in steps
 
 
-def test_a_local_plan_view_never_fetches(monkeypatch, repo, no_ai):
-    from streamlit.testing.v1 import AppTest
-    app = AppTest.from_function(_plan_view, args=(str(repo), []), default_timeout=30).run()
-    assert not app.exception
-    assert any('does not fetch: run `git fetch` there' in c.value for c in app.caption)
-    assert 'plan_fetched_at' not in app.session_state
+def test_my_own_branch_outside_the_plan_is_no_reason_to_wait(shop):
+    _edit(shop, 'zoe/hotfix', 'shop/catalog.py', 'Zoe Z')
+    assert 'Check with' in _when(shop, ['shop/catalog.py'])
+    assert 'Start any time' in _when(shop, ['shop/catalog.py'], mine=lambda o: o.email == 'zoe@example.com')
+
+
+def test_a_file_changed_outside_its_tasks_plan_says_so(shop):
+    _edit(shop, 'fix/4-login-timeout', 'shop/catalog.py', 'carol', new=False)
+    steps = _when(shop, ['shop/catalog.py'])
+    assert "wait for carol's T4" in steps
+    assert "`shop/catalog.py` is already changed on T4's branch, not in its plan" in steps
+

@@ -31,26 +31,51 @@ header[data-testid="stHeader"] { display: none; }
 [data-testid="stMainBlockContainer"] { padding-top: 6rem; }
 .st-key-im_header { position: fixed; top: 0; left: 0; right: 0; z-index: 999990; min-height: 64px;
   padding: 0 2rem; justify-content: center; background: #0e121a; border-bottom: 1px solid #1f2532; }
-/* The name takes only the room it needs, so the tabs sit just to its right. */
+/* The name takes only the room it needs. */
 .st-key-im_header [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:first-child {
   flex: 0 0 auto; width: auto; min-width: 0; margin-right: 2.5rem; }
-/* The views in the top bar are tabs, as in UI_ref A2: no box, the open one in the accent color and
-   underlined along the bottom edge of the bar. Each tab is as tall as the bar, so its text is centered. */
-.st-key-im_header [role="radiogroup"] { gap: 8px; border: 0; background: transparent; }
-.st-key-im_header [role="radiogroup"] button { height: 64px; padding: 0 12px; border: 0; border-radius: 0;
-  background: transparent; color: #9aa4b2; box-shadow: none; }
-.st-key-im_header [role="radiogroup"] button:hover { color: #e6edf3; background: transparent; }
-.st-key-im_header [role="radiogroup"] button[aria-checked="true"],
-.st-key-im_header [role="radiogroup"] button[aria-checked="true"]:hover { color: #67d4f5;
-  background: transparent; box-shadow: inset 0 -2px 0 #67d4f5; }
-.st-key-im_header [role="radiogroup"] button p { font-size: 17px; font-weight: 600; display: flex;
-  align-items: center; gap: 8px; }
-/* An icon before each tab, in the order Timeline, Plan, Analyze, from Streamlit's own icon font. */
-.st-key-im_header [role="radiogroup"] button p::before { font: 400 21px "Material Symbols Rounded";
-  -webkit-font-feature-settings: "liga"; font-feature-settings: "liga"; }
-.st-key-im_header [role="radiogroup"] button:nth-child(1) p::before { content: "view_timeline"; }
-.st-key-im_header [role="radiogroup"] button:nth-child(2) p::before { content: "calendar_month"; }
-.st-key-im_header [role="radiogroup"] button:nth-child(3) p::before { content: "manage_search"; }
+/* The Claim dialog (UI_ref A5). Its own title becomes a small label above the issue's title. The
+   dialog's content has 24px padding at the sides: header, body and footer reach past it to its edges,
+   so their rules run across the whole dialog, and the column rule runs from one to the other. */
+[role="dialog"]:has(.st-key-im_claim_head) > h2 { padding: 24px 28px 0; }
+[role="dialog"]:has(.st-key-im_claim_head) > h2 p { font-size: 13px; font-weight: 600; letter-spacing: 0.06em;
+  text-transform: uppercase; color: #9aa4b2; }
+[data-testid="stLayoutWrapper"]:has(> .st-key-im_claim_head),
+[data-testid="stLayoutWrapper"]:has(> .st-key-im_claim_body),
+[data-testid="stLayoutWrapper"]:has(> .st-key-im_claim_foot) { margin-left: -24px; margin-right: -24px;
+  width: calc(100% + 48px) !important; max-width: none; }
+.st-key-im_claim_head { margin-top: -8px; padding: 0 28px 22px;
+  border-bottom: 1px solid #262d3a; }
+.im-claim-title { font-size: 23px; font-weight: 700; line-height: 1.35; color: #e6edf3; }
+.im-claim-title a { color: #67d4f5; text-decoration: none; }
+.st-key-im_claim_body { margin-top: -16px; }
+.st-key-im_claim_body > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"] { gap: 0; }
+.st-key-im_claim_body > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"]
+  > [data-testid="stColumn"] { padding: 22px 28px 22px; }
+.st-key-im_claim_body > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"]
+  > [data-testid="stColumn"]:last-child { border-left: 1px solid #262d3a; }
+.st-key-im_claim_foot { margin: -16px 0 -24px; padding: 18px 28px; gap: 12px;
+  border-top: 1px solid #262d3a; }
+.st-key-im_edit_foot { padding-top: 18px; border-top: 1px solid #262d3a; gap: 12px; }
+.st-key-im_claim_foot button, .st-key-im_edit_foot button { height: 44px; padding: 0 20px; }
+/* The comment in short (A5). */
+.im-preview { border: 1px solid #262d3a; border-radius: 10px; background: #0f141c; padding: 16px 16px 12px;
+  font-size: 14px; line-height: 1.5; color: #e6edf3; }
+.im-preview p { margin: 8px 0 6px; }
+.im-preview ul { margin: 0 0 4px; padding-left: 18px; }
+.im-preview li { margin: 2px 0; }
+.im-preview code { font-size: 12.5px; color: #c9d1d9; background: transparent; overflow-wrap: anywhere; }
+.im-preview .im-more { color: #9aa4b2; }
+.im-preview .im-overlap { color: #f87171; }
+/* A file checklist (Claim, Edit file list): ruled rows, folders on a band, files indented under them. */
+[class*="st-key-im_checklist_"] { padding: 0 !important; }
+[class*="st-key-im_ckfolder_"], [class*="st-key-im_ckrow_"] { min-height: 44px; padding: 0 14px;
+  border-bottom: 1px solid #1f2633; }
+[class*="st-key-im_ckfolder_"] { background: #161c26; }
+[class*="st-key-im_ckrow_in_"] { padding-left: 44px; }
+[class*="st-key-im_checklist_"] label code, [class*="st-key-im_ckfolder_"] label code { color: #e6edf3;
+  background: transparent; padding: 0; font-size: 14px; }
+[class*="st-key-im_ckfolder_"] label code { font-weight: 600; }
 /* The two kinds of task in Add Task (UI_ref A3): the chosen one filled with the accent color. */
 .st-key-task_kind [role="radiogroup"] { width: 100%; padding: 4px; gap: 4px; border: 1px solid #262d3a;
   border-radius: 10px; background: #0e121a; }
@@ -111,7 +136,7 @@ header[data-testid="stHeader"] { display: none; }
 .im-pill.im-same { background: #4a1d22; color: #fca5a5; }
 .im-pill.im-near { background: #4a3d0c; color: #fde047; }
 .im-source { margin-top: 4px; color: #7d8696; font-size: 12.5px; }
-/* "What to do next" (impactmap/next_steps.py), under the summary band and under Analyze. Made to be
+/* "What to do next" (impactmap/next_steps.py), under the summary band. Made to be
    read: one verdict line, then numbered sentences with room between them. Color is used for the
    verdict only (red = talk to someone first, cyan = you can start, grey = no files yet); people and
    status sit in a muted line under each sentence instead of inside it. */
@@ -160,6 +185,35 @@ header[data-testid="stHeader"] { display: none; }
 .im-load-bar::after { content: ""; position: absolute; top: 0; left: 0; width: 22%; height: 100%;
   border-radius: 2px; background: #67d4f5; animation: im-load-run 1.6s ease-in-out infinite alternate; }
 @keyframes im-load-run { from { transform: translateX(0); } to { transform: translateX(355%); } }
+/* Every dialog (Add Task, Claim, Edit file list...) is centered vertically. Auto margins, not
+   align-items: a dialog taller than the window then starts at the top and scrolls, never cut off. */
+[data-testid="stDialog"] > div { margin-top: auto; margin-bottom: auto; }
+/* A card's details (UI_ref D1-D3): a panel along the right edge, full height, over the dimmed page.
+   Its dialog title is only for screen readers; the header and body rules run edge to edge. */
+[data-testid="stDialog"]:has(.st-key-im_details_head) { padding: 0; justify-content: flex-end;
+  align-items: stretch; background: rgba(5, 8, 12, 0.6); }
+[data-testid="stDialog"]:has(.st-key-im_details_head) > div { width: min(600px, 100vw) !important; max-width: none;
+  height: 100vh; max-height: none; margin: 0; overflow-y: auto; border-radius: 0; border: 0;
+  border-left: 1px solid #262d3a; background: #10151d; animation: im-slide 0.18s ease-out; }
+[role="dialog"]:has(.st-key-im_details_head) { width: 100% !important; max-width: none; min-height: 100%;
+  border-radius: 0; border: 0; background: transparent; }
+.st-key-im_details_desc h1, .st-key-im_details_desc h2, .st-key-im_details_desc h3,
+.st-key-im_details_desc h4 { font-size: 16px; font-weight: 700; padding: 10px 0 2px; }
+@keyframes im-slide { from { transform: translateX(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+[role="dialog"]:has(.st-key-im_details_head) > h2 { position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip-path: inset(50%); padding: 0; margin: 0; }
+[role="dialog"]:has(.st-key-im_details_head) > button[aria-label="Close"] { top: 26px; right: 26px; z-index: 2; }
+[data-testid="stLayoutWrapper"]:has(> .st-key-im_details_head) { margin: -8px -24px 0; width: calc(100% + 48px) !important;
+  max-width: none; }
+.st-key-im_details_head { padding: 30px 64px 24px 28px; border-bottom: 1px solid #262d3a; }
+.st-key-im_details_body { padding: 8px 4px 24px; }
+.st-key-im_details_desc { font-size: 15px; }
+.st-key-im_details_desc p, .st-key-im_details_desc li { line-height: 1.6; }
+.st-key-im_details_about { border: 1px dashed #2c3444; border-radius: 10px; background: #0f141c;
+  padding: 16px 18px; gap: 8px; }
+.st-key-im_details_unknown { border: 1px solid #1e3a5f; border-radius: 10px; background: #0f1b2b;
+  padding: 16px 18px; gap: 14px; color: #cfe3ff; }
+.st-key-im_details_body .imd.imd-label { margin-bottom: -6px; }
 .im-load-step { margin-top: 12px; font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; color: #9aa4b2;
   min-height: 1.3em; max-width: 640px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style>

@@ -44,3 +44,17 @@ def no_real_summary_call(monkeypatch):
         return json.dumps({"headline": "Fake AI summary.", "steps": [{"text": "Fake step.", "refs": []}]})
     monkeypatch.setattr(next_steps, "_complete", fake)
     return calls
+
+
+@pytest.fixture(autouse=True)
+def no_real_task_text_call(monkeypatch):
+    """Save to plan asks the model for a title and description whenever a key is set: without a
+    fake client, answer as if the model failed, so the rules write them and tests stay offline."""
+    from impactmap import task_text
+    real = task_text._complete
+
+    def fake(client, provider, model, system, user, source="ai"):
+        if client is not None:
+            return real(client, provider, model, system, user, source)
+        raise ValueError("no model in tests")
+    monkeypatch.setattr(task_text, "_complete", fake)
