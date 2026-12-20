@@ -19,7 +19,8 @@ checking" and do not count as collisions. If #12 is not claimed yet, **Claim #12
 list, see overlaps, and read the exact comment before it is posted to the issue (and you are
 assigned); other people's Impact Map then show it as a planned card. On your own claim,
 **Update claim #12** edits that comment instead of posting another. A free-text change is a
-private card that only you see. With nothing entered, the board just shows who works where.
+private card that only you see until **Save to plan** adds it to `PLAN.md` as a new task (`T7`), with
+your files and days. With nothing entered, the board just shows who works where.
 
 The board is a canvas: drag to move, scroll or use the zoom control, ⛶ for full screen. Cards show
 only the branch name and issue number; hover for title, author, files and collisions, click for
@@ -27,6 +28,40 @@ details, double-click to open on GitHub.
 
 Branches are linked to issues by the PR's `Closes #N` / `Fixes #N`, otherwise by the branch name
 (`issue-30`, `30-add-export`).
+
+### The plan branch and the timeline's dates
+
+`PLAN.md` lives on its own branch, `impactmap/plan`, which holds only that file, so every change to
+the plan is a commit there (`git log impactmap/plan`). The first time someone saves to the plan, the
+branch is made from the base branch's `PLAN.md`. The Timeline, the Plan view and the merge notification
+all read it from there.
+
+Each time the app reads the open issues (when the repository opens, then on every fetch), it brings
+`PLAN.md` in step with GitHub, in memory only: opening a repository never writes to it. The sync is
+committed together with the next **Save to plan** or **Claim**, in one commit (`Sync PLAN.md: add
+#12, close #9, add T7`):
+
+- an assigned or claimed issue gets a section `## #12 — <title>`, starting on its claim's day (else
+  today) and ending on its milestone's due date (else no End: the bar lasts 4 days);
+- a `#12` section's title and Owner follow GitHub; its Start and End are only changed by people;
+- a closed issue gets `**Closed:** <day>`, removed again if it is reopened;
+- a task people wrote that names `**Issue:** #12` only gets the Closed line.
+
+A bar on the timeline ends on its issue's closed day (an open branch whose issue is closed), else
+on its End in `PLAN.md`, else 4 days after it started; a passed End is said on the bar. Tasks in
+`PLAN.md` that nobody has started are drawn as "Planned task" bars, so a task one person adds
+shows up for everyone: every open page checks GitHub's branches every 5 seconds (`git ls-remote`,
+which costs no API request and needs no token for a public repository) and fetches when one moved.
+
+After **Add Task**, drag either end of your own bar to change its days (whole days, from today).
+They stay in your browser until **Claim #12** saves them as #12's Start and End in `PLAN.md`, or
+**Save to plan** saves a free-text task with them (without dragging, it gets no End). New tasks on the
+Plan view are saved straight to the plan branch.
+
+Writing needs a token with **Contents: Read and write** (see below). Without one, or with
+`IMPACTMAP_PLAN_WRITE=0`, nothing is committed and the page shows the synced plan anyway; only a
+Save to plan or Claim that could not be saved says so. A local path commits to its local `impactmap/plan` branch
+(without checking it out) only when you save tasks (Save to plan, or the Plan view).
 
 Your own work is left out of the warnings. Your GitHub login is the GitHub token's account (no token:
 no login, so nothing is hidden by login). Git commits record a name and an email, not a GitHub
@@ -73,6 +108,13 @@ shows, never from the AI. Nothing is posted when nobody waited; a re-run does no
 Action uses the token GitHub gives it, so nothing goes in `.env`. Pull requests from forks get a
 read-only token and are not commented on.
 
+A task's branch is its **Branch** line in `PLAN.md`. A task from **Claim #12** or **Save to plan** has
+none; it gets #12's branch instead: one named like `12-add-export` or `issue-12`, or a pull request
+that says `Closes #12`. A claim's files are written to its `#12` section as **Files**, so a teammate
+who plans the same files is told when it merges. Open pages also show a toast ("alice merged #12 …")
+within about 5 seconds (the merge moves the base branch). Only merge commits are recognised: a
+squash or rebase merge is not seen as a merge.
+
 Preview the comment locally without posting it (the event file needs `number`, `merged`,
 `base.ref` and `head.ref` of the pull request):
 
@@ -117,6 +159,7 @@ ANTHROPIC_API_KEY=your-anthropic-api-key
 ANTHROPIC_MODEL=claude-haiku-5-5
 IMPACTMAP_MOCK=0
 IMPACTMAP_GITHUB_ONLY=0
+IMPACTMAP_PLAN_WRITE=1
 GITHUB_TOKEN=
 ```
 
@@ -137,15 +180,17 @@ Never commit `.env` (already gitignored).
 |---|---|---|
 | Read open PRs, issues and claim comments of a **public** repo | Works, but only 60 requests per hour; each issue with comments costs one request, so you hit the limit quickly | 5,000 requests per hour |
 | Read a **private** repo (e.g. our team repo if it is private) | Not possible | Works |
-| Plan view fetches from GitHub again while it is open | Every 5 minutes: 2 requests each, about 24 an hour per open tab, so several tabs or using the Analysis view at the same time can hit the limit | Every minute |
+| Plan view fetches from GitHub again while it is open | When a branch on GitHub moves, else every 5 minutes; each fetch costs several requests, so several tabs or using the Analysis view at the same time can hit the limit | When a branch moves, else every minute |
 | Know which work is yours (left out of the warnings) | Only through emails picked under **Also me** | The token's login |
 | **Claim #12** (post the claim comment, assign yourself) | Not possible | Needs "Issues: Read and write" |
+| Commit `PLAN.md` to the `impactmap/plan` branch (sync with issues, saved tasks and dates) | Not possible: the synced plan is shown, not saved | Needs "Contents: Read and write" |
+| See a teammate's new task, branch or merge within about 5 seconds | Works for a public repo (`git ls-remote` is not an API request) | Also for a private repo |
 
 To create one: GitHub → Settings → Developer settings → Personal access tokens →
 **Fine-grained tokens** → Generate new token. Pick the repository's owner (an organization may have
 to approve it), "Only select repositories" with the repo you use, and these repository permissions:
-**Issues: Read and write**, **Pull requests: Read-only** (Metadata: Read-only is added
-automatically). Set an expiry, copy the `github_pat_...` value into `.env`, and restart Streamlit.
+**Issues: Read and write**, **Contents: Read and write** (to commit `PLAN.md` on the plan branch),
+**Pull requests: Read-only** (Metadata: Read-only is added automatically). Set an expiry, copy the `github_pat_...` value into `.env`, and restart Streamlit.
 Revoke it on the same page if it leaks.
 
 The token is only for the API. Cloning a private repo uses your normal git credentials (SSH key or

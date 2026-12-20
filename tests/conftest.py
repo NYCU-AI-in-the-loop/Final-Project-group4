@@ -14,6 +14,21 @@ def fresh_streamlit_cache():
 
 
 @pytest.fixture(autouse=True)
+def no_github_network(monkeypatch):
+    """No test reaches GitHub: an unpatched github.api call fails as if GitHub were offline.
+
+    The page reads PLAN.md from GitHub's plan branch whenever a GitHub URL is open; tests that
+    need answers patch github.api (or the function calling it) themselves, which overrides this.
+    """
+    from impactmap import github
+
+    def offline(path, method="GET", body=None):
+        raise RuntimeError("GitHub is not reachable in tests")
+    monkeypatch.setattr(github, "api", offline)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def no_real_summary_call(monkeypatch):
     """The UI writes "What to do next" with the model whenever a key is set, and UI tests set a fake
     key. A call without a fake client would go to the real API: answer with a fixed summary instead

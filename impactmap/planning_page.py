@@ -6,15 +6,14 @@ until when. What happened (commits, merges) is drawn from git at its real dates;
 is dashed, from PLAN.md. The page reruns when git changes, so a merge shows up by itself; for a
 GitHub URL it also fetches again every minute or few while it is open.
 
-Nothing here writes to a repository, except "Save to PLAN.md" in the demo repository made by
-demo/make_demo_repo.py. Elsewhere new tasks are drafts in this browser session (dashed on the
-graph), published by adding their sections to PLAN.md through a pull request.
+New tasks are drafts in this browser session (dashed on the graph) until "Save to PLAN.md" commits
+them to PLAN.md on the plan branch (plan.PLAN_BRANCH): on GitHub through app.py's `save`, in a local
+repository on its local plan branch. Nothing else here writes to a repository.
 """
 import os
 import re
 from dataclasses import replace
 from datetime import date, timedelta
-from pathlib import Path
 
 import altair as alt
 import pandas as pd
@@ -35,7 +34,6 @@ ROW_HEIGHT = 46
 SLANT, BEND = pd.Timedelta(hours=12), 0.45  # a branch turns on a curve this wide, this far above its row
 CURVE_POINTS = 8
 DAYS_BEFORE, DAYS_AFTER = 7, 10      # the window shown around today
-DEMO_MARKER = "impactmap-demo"        # in .git of a repository made by demo/make_demo_repo.py
 FETCH_KEY = live.FETCH_KEY            # app.py's load_repo() fetches from GitHub again when this goes up
 UNPLANNED = "not in the plan"         # status of a branch no unfinished task names
 MAX_CHECK_FIRST = 2                   # branches named in "Check with ... first"; the rest are counted
@@ -523,40 +521,26 @@ def _schedule(title, files, issue, tasks, status, me, today, others):
 
 # --- Drafts and publishing ---
 
-def _is_demo(repo):
+def _save(repo, base, drafts, me, save=None):
+    """Commit the drafts to PLAN.md on the plan branch: `save(drafts)` (a GitHub repository, from
+    app.py) returns the saved ids, else the local plan branch is written."""
     try:
-        return (Path(repo) / git(repo, "rev-parse", "--git-dir").strip() / DEMO_MARKER).exists()
-    except RuntimeError:
-        return False
-
-
-def _save(repo, base, drafts, me):
-    try:
-        saved = plan.append(repo, base, drafts, me or "demo")
+        saved = save(drafts) if save else [t.id for t in plan.append(repo, base, drafts, me or "impactmap")]
     except RuntimeError as e:
         st.session_state["plan_save_error"] = str(e)
         return
     st.session_state["plan_drafts"] = []
-    moved = [f"{d.id} as {t.id}" for d, t in zip(drafts, saved) if d.id != t.id]
+    moved = [f"{d.id} as {new}" for d, new in zip(drafts, saved) if d.id != new]
     if moved:      # someone saved the same id first
         st.toast(f"Saved {', '.join(moved)}: someone else saved a task with the same id first.")
 
 
-def _drafts(drafts, repo, base, me):
+def _drafts(drafts, repo, base, me, save=None):
     st.markdown("#### Drafts")
-    sections = "\n\n".join(plan.entry(t) for t in drafts)
-    prompt = (f"Add these sections to the end of {plan.PLAN_FILE} on a new branch and open a pull request:\n\n"
-              + sections)
-    if _is_demo(repo):
-        st.caption(f"Demo repository: saving commits them to {plan.PLAN_FILE} on `{base}`, so every "
-                   "window on this repository sees them. In a real project this is a pull request.")
-        st.button(f"Save to {plan.PLAN_FILE}", type="primary", on_click=_save, args=(repo, base, list(drafts), me))
-        with st.expander("Or copy them for a pull request"):
-            st.code(prompt, language="markdown")
-    else:
-        st.caption(f"Only in this browser session. To publish them, add their sections to {plan.PLAN_FILE} "
-                   "through a pull request, or give this to your coding agent:")
-        st.code(prompt, language="markdown")
+    st.caption(f"Only in this browser session until saved. Saving commits them to {plan.PLAN_FILE} on "
+               f"`{plan.PLAN_BRANCH}`, so everyone who has this repository open sees them:")
+    st.code("\n\n".join(plan.entry(t) for t in drafts), language="markdown")
+    st.button(f"Save to {plan.PLAN_FILE}", type="primary", on_click=_save, args=(repo, base, list(drafts), me, save))
     st.button("Clear drafts", on_click=st.session_state.__setitem__, args=("plan_drafts", []))
 
 
@@ -598,25 +582,29 @@ def _every(seconds):
     return "minute" if seconds <= 60 else f"{round(seconds / 60)} minutes"
 
 
-def show(repo, base, prs, me="", issues=(), also_me=(), also_me_picker=None, fetch_every=0):
+def show(repo, base, prs, me="", issues=(), also_me=(), also_me_picker=None, fetch_every=0,
+         plan_text=None, save=None, poll=None):
     """`also_me`: commit emails the user picked as theirs; `also_me_picker(branches)` draws that list.
-    `fetch_every`: seconds between fetches from GitHub, 0 for a local path."""
+    `fetch_every`: seconds between fetches from GitHub, 0 for a local path. `plan_text`: PLAN.md as
+    synced with GitHub (plan_sync.py), else it is read from git; `save(tasks)` commits new tasks to
+    it and returns their ids; `poll`: see live.watch()."""
     st.subheader("Team plan")
     where = (f"It fetches from GitHub every {_every(fetch_every)} while it is open" if fetch_every else
              "For a local path it does not fetch: run `git fetch` there to see teammates' new pushes")
-    st.caption(f"Branches from git and tasks from {plan.PLAN_FILE} on `{base}`. "
+    st.caption(f"Branches from git and tasks from {plan.PLAN_FILE} on `{plan.PLAN_BRANCH}`. "
                f"A branch that is not in {plan.PLAN_FILE} is drawn too. "
                f"The page updates itself when someone starts or merges a branch. {where}.")
     today = _today()
-    loaded = plan.read(repo, base)
+    loaded = plan.parse(plan_text) if plan_text is not None else plan.read(repo, base)
     if loaded is None:
-        st.info(f"`{base}` has no {plan.PLAN_FILE} yet. Add a task below, or start one with a section like:")
+        st.info(f"There is no {plan.PLAN_FILE} yet. Add a task below, or start one with a section like:")
         st.code(plan.entry(EXAMPLE), language="markdown")
         tasks, status = [], {}
     else:
         tasks, warnings = loaded
         for w in warnings:
             st.warning(_md(w))
+        tasks = plan.linked(repo, base, tasks, prs)      # a claimed issue's task gets its issue's branch
         status = plan.statuses(repo, base, tasks, prs)
     tracks = plan.history(repo, base, tasks, prs) if tasks else {}
     try:
@@ -626,7 +614,7 @@ def show(repo, base, prs, me="", issues=(), also_me=(), also_me_picker=None, fet
         st.warning(f"Could not read the branches, so only planned files are compared: {_md(e)}")
     tasks, unplanned = plan.match_branches(tasks, status, in_flight, prs)
     others = [o for o in unplanned if not identity.is_me(o.owner, o.email, me, also_me)]
-    live.watch(repo, fetch_every)
+    live.watch(repo, fetch_every, poll)
     recent = live.changes(tasks, status, (repo, base))
     if "plan_save_error" in st.session_state:
         st.error(f"Could not save: {st.session_state.pop('plan_save_error')}")
@@ -674,4 +662,4 @@ def show(repo, base, prs, me="", issues=(), also_me=(), also_me_picker=None, fet
         with st.expander("Also me: which commits are yours"):
             also_me_picker([b for b, _ in in_flight])
     if drafts:
-        _drafts(drafts, repo, base, me)
+        _drafts(drafts, repo, base, me, save)

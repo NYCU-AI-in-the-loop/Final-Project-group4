@@ -2,8 +2,9 @@
 import hashlib
 import json
 import re
+import time
 from collections import Counter
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from html import escape
 from pathlib import Path, PurePosixPath
 
@@ -13,7 +14,7 @@ from dotenv import load_dotenv
 import os
 
 from impactmap import claims as claim_comments, diagram, github, identity, intention, layout, plan, repo_scan, mock
-from impactmap import live, timeline
+from impactmap import live, plan_sync, timeline
 from impactmap.timeline_board import timeline_board
 from impactmap.analyze import analyze, for_user, next_steps
 from impactmap.next_steps import build_facts, mark_code, rule_summary, summarize
@@ -88,7 +89,7 @@ def open_repo(text, token_id):
 
 
 @st.cache_data(ttl=120, show_spinner=False)
-def load_issues(text, token_id):
+def load_issues(text, token_id, fetch=0):
     """Open issues only, for the Plan view: one request, where load_team() also reads comments.
     `token_id`: token_key()."""
     owner_name = github.parse_url(text)
@@ -99,8 +100,9 @@ def load_issues(text, token_id):
 
 
 @st.cache_data(ttl=120, show_spinner="Reading issues and claims from GitHub...")
-def load_team(text, token_id):
-    """(open issues, {issue: Claim}, warnings); empty for a local path. `token_id`: token_key()."""
+def load_team(text, token_id, fetch=0):
+    """(open issues, {issue: Claim}, warnings); empty for a local path. `token_id`: token_key();
+    `fetch` (live.FETCH_KEY) is only part of the cache key: read again when the page fetches."""
     owner_name = github.parse_url(text)
     if not owner_name:
         return [], {}, []
@@ -433,13 +435,79 @@ def also_me_picker(branches):
                         "pick your other emails here. Nothing is sent anywhere.")
 
 
+@st.cache_data(ttl=120, show_spinner="Syncing PLAN.md with GitHub issues...")
+def synced_plan(text, repo_path, base, token_id, fetch, today, facts, _issues, _claims):
+    """plan_sync.Result: PLAN.md on the plan branch, brought in step with the open issues. Only in
+    memory: opening a repository never writes to it; with_sync() saves the sync with the next Save
+    to plan or Claim. A local path is only read. Every argument but `_issues` and `_claims` is the
+    cache key; `facts` is what the sync reads from those two."""
+    owner_name = github.parse_url(text)
+    if not owner_name:
+        loaded = plan.read_text(repo_path, base)
+        return plan_sync.Result(loaded if loaded is not None else "")
+    return plan_sync.sync_github(repo_path, base, owner_name, _issues, _claims, today, write=False)
+
+
+def current_plan(issues, claims):
+    """PLAN.md synced with `issues` and `claims` (plan_sync.Result), read again on every fetch."""
+    claimed = {n: (c.user, c.updated_at) for n, c in claims.items()}
+    facts = tuple((i["number"], i["title"], tuple(i["assignees"]), i.get("due", ""), claimed.get(i["number"]))
+                  for i in issues)
+    local = "" if github.parse_url(repo_input) else repo_scan.git(repo, "for-each-ref", "--format=%(objectname)",
+                                                                 f"refs/heads/{plan.PLAN_BRANCH}")
+    return synced_plan(repo_input, repo, base, token_id, (st.session_state.get(live.FETCH_KEY, 0), local),
+                       date.today(), facts, issues, claims)
+
+
+def with_sync(edit, claims_now=None):
+    """`edit` after the issues sync, on a GitHub repository: what the user saves (Save to plan,
+    Claim) also saves the sync, which opening the page only does in memory. `claims_now`: the
+    claims with one just posted, which load_team() has not read yet."""
+    owner_name = github.parse_url(repo_input)
+    if not owner_name:
+        return edit
+    return plan_sync.then(plan_sync.sync_edit(owner_name, issues, claims if claims_now is None else claims_now,
+                                              date.today()), edit)
+
+
+def plan_saved():
+    """After this page committed to PLAN.md: read it again on the next run."""
+    synced_plan.clear()
+
+
+def save_plan_tasks(tasks):
+    """The Plan view's Save: commit `tasks` to PLAN.md on GitHub's plan branch; returns their ids."""
+    result = plan_sync.commit(repo, base, with_sync(lambda text: plan_sync.add_tasks(text, tasks)),
+                              github.parse_url(repo_input), author=me or "impactmap")
+    if result.unsaved:
+        raise RuntimeError(" ".join(result.warnings) or "nothing was saved.")
+    plan_saved()
+    return [c.removeprefix("add ") for c in result.saved if c.startswith("add ")]
+
+
+def plan_poll():
+    """live.watch()'s `poll`: GitHub's branches (`git ls-remote`, no API request, so also without a
+    token); None for a local path, whose refs watch() reads itself."""
+    owner_name = github.parse_url(repo_input)
+    if not owner_name:
+        return None
+    return lambda: github.remote_heads(repo, *owner_name)
+
+
 if view == "Plan":
     for w in repo_warnings:          # e.g. GitHub's rate limit: open PRs are missing from the plan
         st.warning(w)
-    loading("git show HEAD:PLAN.md")
-    planning_page.show(repo, base, prs, me, issues=load_issues(repo_input, token_id),
+    loading("git show impactmap/plan:PLAN.md")
+    plan_issues = load_issues(repo_input, token_id, st.session_state.get(live.FETCH_KEY, 0))
+    # The issue list only (no claim comments): two requests a fetch. Claims reach PLAN.md from the Timeline.
+    synced = current_plan(plan_issues, {})
+    for w in synced.warnings:
+        st.warning(w)
+    planning_page.show(repo, base, prs, me, issues=plan_issues,
                        also_me=also_me, also_me_picker=also_me_picker,
-                       fetch_every=fetch_every() if github.parse_url(repo_input) else 0)
+                       fetch_every=fetch_every() if github.parse_url(repo_input) else 0,
+                       plan_text=synced.text if github.parse_url(repo_input) else None,
+                       save=save_plan_tasks if github.parse_url(repo_input) else None, poll=plan_poll())
     done_loading()
     st.stop()
 
@@ -465,7 +533,7 @@ def load_branches(repo_path, base, heads):
 # Everyone's in-flight work, read before the form so "#12" can be looked up.
 if github.parse_url(repo_input):
     loading("GET /repos/%s/%s/issues?state=open" % github.parse_url(repo_input))
-issues, claims, team_warnings = load_team(repo_input, token_id)
+issues, claims, team_warnings = load_team(repo_input, token_id, st.session_state.get(live.FETCH_KEY, 0))
 loading(f"git log {base}..refs/remotes/origin/*")
 try:
     heads = repo_scan.git(repo, "for-each-ref", "--format=%(refname) %(objectname)")
@@ -477,11 +545,9 @@ except RuntimeError as e:
     st.stop()
 
 
-@st.cache_data(ttl=600, show_spinner=False)
-def plan_tasks(repo_path, base, heads):
-    """PLAN.md tasks on `base` (their End dates end bars on the timeline); `heads` is only the cache key."""
-    loaded = plan.read(repo_path, base)
-    return loaded[0] if loaded else []
+# PLAN.md on the plan branch, in step with the issues: its dates end bars on the timeline.
+synced = current_plan(issues, claims)
+plan_tasks = synced.tasks
 
 
 @st.cache_data(ttl=600, show_spinner="Reading finished work...")
@@ -698,6 +764,14 @@ def claim_dialog(issue, files_guess, comment_id=0):
     else:
         st.caption(f"Posting adds this comment to #{n} (public) and assigns {me}:")
     st.code(body, language="markdown")
+    # The days I dragged my task to on the timeline go to PLAN.md with the claim.
+    dates = intent.get("dates") if intent and intent["issue"] == n else None
+    # A Claim always commits PLAN.md (the first one creates the plan branch): say so before posting.
+    if plan_sync.writing_enabled():
+        what = (f"your files and {dates[0]:%m/%d} – {dates[1]:%m/%d} as its Start and End" if dates
+                else "your files")
+        st.caption(f"Also saves #{n} with {what} in {plan.PLAN_FILE} on `{plan.PLAN_BRANCH}`"
+                   " (created on the first save).")
     label = "Update comment" if comment_id else "Post comment and assign me"
     if st.button(label, type="primary", disabled=not files):
         try:
@@ -706,7 +780,17 @@ def claim_dialog(issue, files_guess, comment_id=0):
         except github.WriteError as e:
             st.error(str(e))
             return
+        # The claim's section (with its files, for the merge notification) and the days I dragged
+        # to reach PLAN.md now, with the rest of the sync.
+        posted_claim = claim_comments.Claim(me, files, issue=n, updated_at=datetime.now(timezone.utc).isoformat())
+        saved = plan_sync.commit(
+            repo, base,
+            with_sync((lambda text: plan_sync.set_dates(text, n, issue["title"], me, *dates)) if dates
+                      else (lambda text: (text, [])), claims_now={**claims, n: posted_claim}),
+            github.parse_url(repo_input), author=me)
+        warnings = warnings + saved.warnings
         load_team.clear()
+        plan_saved()                 # the claim (and its days) reach PLAN.md on the next run
         del st.session_state[files_key]
         close_dialog()
         st.session_state["claim_posted"] = (n, url, warnings)
@@ -874,9 +958,10 @@ def card_dialog(card, bar):
     card_details(card, bar)
 
 
-@st.dialog("Finished work", width="medium")
+@st.dialog("Details", width="medium")
 def past_dialog(bar):
-    """A merged or closed bar: what it was, when, and who. Its files are not read."""
+    """A merged or closed bar, or a planned task no card shows yet: what it is, when, and who.
+    Its files are not read."""
     use_session_token()
     st.markdown(f"**{md_text(bar.title)}**")
     st.caption(md_text(bar.subtitle) + f" · {bar.start:%m/%d} → {bar.end:%m/%d}")
@@ -931,7 +1016,7 @@ def add_task_dialog():
         text = st.text_area("Describe the change", placeholder="e.g. Add password reset by email",
                             key="task_text").strip()
         st.caption("AI predicts which files you'll change and marks who you collide with on the timeline. "
-                   "Only you can see this card.")
+                   "Only you can see this card until you save it to the plan.")
         missing = "" if text else "Describe the change first."
     else:
         free = [i for i in issues if not others_on(i["number"])]
@@ -988,11 +1073,60 @@ def add_task_dialog():
         st.rerun()
 
 
+POSTED_SECONDS = 10       # how long "Saved T7 ... to PLAN.md" stays on the page
+
+
+@st.dialog("Save to plan", width="medium", on_dismiss=close_dialog)
+def save_plan_dialog():
+    """My new feature (no issue) as a task in PLAN.md on the plan branch, so teammates see it too.
+
+    Open pages poll that branch (live.py), so the task appears on everyone's timeline within
+    POLL_SECONDS. A claimed issue reaches PLAN.md through Claim instead.
+    """
+    use_session_token()
+    owner_name = github.parse_url(repo_input)
+    if owner_name and not me:
+        st.error("Add a GitHub token on the start page (or set GITHUB_TOKEN in .env) first: "
+                 "the plan is saved on GitHub as the token's account.")
+        return
+    title = st.text_input("Title", value=short(mine.title, 80)).strip()
+    owner = me or st.text_input("Your GitHub login", help="The task's Owner in PLAN.md.").strip()
+    start, end = timeline.draft_dates(date.today(), intent.get("dates"))
+    dragged = bool(intent.get("dates"))
+    st.caption(f"{start:%m/%d} → {end:%m/%d}" + ("" if dragged else
+               " (no end date yet: drag your task's ends on the timeline to set one)"))
+    st.markdown("\n".join(f"- `{f}`" for f in my_files) if my_files else "No files yet: edit the file list first.")
+    where = (f"`{plan.PLAN_BRANCH}` on GitHub. Everyone with this repository open sees it within "
+             f"{live.POLL_SECONDS} seconds." if owner_name else f"the local `{plan.PLAN_BRANCH}` branch.")
+    st.caption(f"Adds this task to {plan.PLAN_FILE} on {where}")
+    if st.button("Save to plan", type="primary", disabled=not (title and owner and my_files)):
+        task = plan.Task(plan.next_id(plan_tasks), title, owner, start, end, files=list(my_files),
+                         end_set=dragged)
+        result = plan_sync.commit(repo, base, with_sync(lambda text: plan_sync.add_tasks(text, [task])),
+                                  owner_name, author=owner)
+        if result.unsaved or not result.saved:
+            st.error(" ".join(result.warnings) or "Nothing was saved.")
+            return
+        plan_saved()
+        del st.session_state["intention"]      # my task is now a PLAN.md task, drawn like everyone's
+        close_dialog()
+        ids = [c.removeprefix("add ") for c in result.saved if c.startswith("add ")]
+        # Kept for a few seconds, not one run: saving moves the plan branch, and live.watch() reruns
+        # the page when it sees that.
+        st.session_state["plan_posted"] = (", ".join(ids) or task.id, title, time.time() + POSTED_SECONDS)
+        st.rerun()
+
+
 posted = st.session_state.pop("claim_posted", None)
 if posted:
     st.success(f"Claimed #{posted[0]}: {posted[1]}")
     for w in posted[2]:
         st.warning(w)
+posted = st.session_state.get("plan_posted")
+if posted and posted[2] < time.time():
+    del st.session_state["plan_posted"]
+elif posted:
+    st.success(f"Saved {posted[0]} {posted[1]} to {plan.PLAN_FILE}: your team sees it on their timeline.")
 
 
 def roles_and_mine(all_bars, today):
@@ -1006,11 +1140,22 @@ def roles_and_mine(all_bars, today):
             roles[card_id] = ("same", "Same files")
         else:
             roles[card_id] = ("imports", "Imports yours")
+    # Planned tasks that no card shows yet collide through the files PLAN.md lists for them.
+    for t in plan_tasks:
+        if f"plan:{t.id}" not in {b.card_id for b in planned}:
+            continue
+        if set(t.files) & set(my_files):
+            roles[f"plan:{t.id}"] = ("same", "Same files")
+        elif set(t.files) & set(my_importers):
+            roles[f"plan:{t.id}"] = ("imports", "Imports yours")
     count = f"{len(my_files)} file{'s' if len(my_files) != 1 else ''} predicted"
     if mine.kind == "draft":
         title = f"#{mine.issue} {mine.title}" if mine.issue else short(mine.title, 80)
         sub = ("claim · " if mine.issue else "new feature · ") + count
-        all_bars = timeline.with_mine(all_bars, timeline.my_bar(title, sub, me or "me", today), order=row_order)
+        if intent.get("dates"):
+            sub += f" · {intent['dates'][0]:%m/%d} → {intent['dates'][1]:%m/%d}"
+        all_bars = timeline.with_mine(all_bars, timeline.my_bar(title, sub, me or "me", today, intent.get("dates")),
+                                      order=row_order)
         roles["draft"] = ("mine", "You · planned")
     else:
         roles[mine.id] = ("mine", "You")
@@ -1040,6 +1185,9 @@ def summary_bar(all_bars, roles):
     with buttons_col.container(horizontal=True, horizontal_alignment="right", vertical_alignment="center"):
         if mine.kind == "draft":
             st.button("Edit file list", on_click=open_dialog, args=("edit_files",))
+        if mine.kind == "draft" and not mine.issue:
+            st.button("Save to plan", type="primary", on_click=open_dialog, args=("save_plan",),
+                      help="Add this task to PLAN.md so your team sees it on their timeline.")
         if issue:
             label = f"Update claim #{issue['number']}" if comment_id else f"Review & claim #{issue['number']}"
             st.button(label, type="primary", on_click=open_dialog, args=("claim",))
@@ -1055,11 +1203,11 @@ def teammates_news(done_items):
     """Card ids to make glow: PLAN.md tasks a teammate just started or merged, each also announced
     with a toast (live.py, the same as on the Plan view). A started task glows on its branch or
     claim card; a merged one on its finished bar."""
-    tasks = plan_tasks(repo, base, heads)
-    live.watch(repo)
-    if not tasks:
+    live.watch(repo, fetch_every() if github.parse_url(repo_input) else 0, plan_poll())
+    if not plan_tasks:
         return set()
-    recent = live.changes(tasks, plan.statuses(repo, base, tasks, prs), (repo, base))
+    tasks = plan.linked(repo, base, plan_tasks, prs)      # a claimed issue's task gets its issue's branch
+    recent = live.changes(tasks, plan_status, (repo, base))
     fresh = {c.id for c in cards if (t := timeline.plan_task(c, tasks)) and t.id in recent}
     merged = {t.branch for t in tasks if recent.get(t.id) == "merged" and t.branch}
     return fresh | {i["id"] for i in done_items if i.get("branch") in merged}
@@ -1070,13 +1218,16 @@ if view == "Timeline":
     first_commit = repo_scan.commit_dates(repo, [c.commits[0] for c in cards if c.commits])
     # The row order the user dragged the cards into: this browser session only, per repository.
     row_order = st.session_state.setdefault("timeline_order", {}).get(repo_input, ())
-    bars = timeline.bars(cards, today, first_commit, plan_tasks(repo, base, heads),
-                         {i["number"]: i["title"] for i in issues}, order=row_order)
-    in_progress = len(bars)
+    plan_status = plan.statuses(repo, base, plan_tasks, prs) if plan_tasks else {}
+    # Tasks in PLAN.md that no card shows yet (planned on the Plan view, or someone's claim just saved).
+    planned = timeline.plan_bars(plan_tasks, plan_status, cards, today)
+    bars = timeline.pack(timeline.bars(cards, today, first_commit, plan_tasks,
+                                       {i["number"]: i["title"] for i in issues}) + planned, row_order)
+    in_progress = len(bars) - len(planned)       # planned tasks have not started
     since = today - timedelta(days=timeline.HISTORY_DAYS)
     loading(f"git log --merges --since={since.isoformat()} {base}")
     done_items, done_warnings = finished_work(repo_input, repo, base, since.isoformat(), token_id, heads)
-    past = timeline.past_bars(done_items, today, plan_tasks(repo, base, heads))
+    past = timeline.past_bars(done_items, today, plan_tasks)
     roles = None
     if mine:                     # my task takes a row before finished work fills the free space
         bars, roles = roles_and_mine(bars, today)
@@ -1086,31 +1237,43 @@ if view == "Timeline":
                    f'<span>· {in_progress} items in progress</span></div>')
     keys = timeline.role_legend() if roles is not None else timeline.legend({b.kind for b in bars})
     legend_slot.html(timeline.STYLE + f'<div style="text-align:right">{keys}</div>')
-    for w in repo_warnings + team_warnings + done_warnings:
+    for w in repo_warnings + team_warnings + done_warnings + synced.warnings:
         st.warning(w)
     if mine:
         with st.container(key="im_summary"):
             summary_bar([b for b in bars if b.kind not in timeline.PAST_KINDS], roles)
     board = timeline_board(key="timeline", data={"html": timeline.html(bars, today, roles, fresh)},
-                           on_clicked_change=lambda: None, on_moved_change=lambda: None)
+                           on_clicked_change=lambda: None, on_moved_change=lambda: None,
+                           on_resized_change=lambda: None)
     done_loading()               # the whole timeline is drawn: show it at once
     if board.moved:              # a card dropped in another place: it goes there (already done on screen)
         st.session_state["timeline_order"][repo_input] = timeline.move(
             bars, board.moved.get("id"), board.moved.get("index"))
         st.rerun()
+    if board.resized and mine and mine.kind == "draft":
+        # My task's ends dragged to other days: kept with the task, in this session, until Claim saves them.
+        try:
+            dragged = (date.fromisoformat(board.resized["from"]), date.fromisoformat(board.resized["to"]))
+        except (KeyError, TypeError, ValueError):
+            dragged = None
+        if dragged:
+            st.session_state["intention"]["dates"] = timeline.draft_dates(today, dragged)
+            st.rerun()
     # A click on my own task edits its files; on any other card, shows that card.
     clicked = clicked_past = None
     if board.clicked == "draft" and mine and mine.kind == "draft":
         open_dialog("edit_files")
     elif board.clicked:
         clicked = next((c for c in cards if c.id == board.clicked), None)
-        clicked_past = next((b for b in past if b.card_id == board.clicked), None)
+        clicked_past = next((b for b in past + planned if b.card_id == board.clicked), None)
     dialog = None if clicked or clicked_past else st.session_state.get("dialog")
     claim_issue, comment_id = claimable_issue()
     if dialog == "add_task":
         add_task_dialog()
     elif dialog == "edit_files" and mine and mine.kind == "draft":
         edit_files_dialog()
+    elif dialog == "save_plan" and mine and mine.kind == "draft" and not mine.issue:
+        save_plan_dialog()
     elif dialog == "claim" and claim_issue:
         claim_dialog(claim_issue, my_files, comment_id=comment_id)
     else:

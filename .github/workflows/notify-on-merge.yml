@@ -17,7 +17,8 @@ jobs:
     if: github.event.pull_request.merged == true
     runs-on: ubuntu-latest
     steps:
-      # The base branch after the merge, with every branch: PLAN.md and the tasks' status come from git.
+      # The base branch after the merge, with every branch: PLAN.md (on impactmap/plan) and the tasks'
+      # status come from git.
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.base.ref }}
