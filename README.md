@@ -32,13 +32,14 @@ Branches are linked to issues by the PR's `Closes #N` / `Fixes #N`, otherwise by
 ### The plan branch and the timeline's dates
 
 `PLAN.md` lives on its own branch, `impactmap/plan`, which holds only that file, so every change to
-the plan is a commit there (`git log impactmap/plan`). The first time the app needs it, the branch
-is made from the base branch's `PLAN.md`. The Timeline, the Plan view and the merge notification
+the plan is a commit there (`git log impactmap/plan`). The first time someone saves to the plan, the
+branch is made from the base branch's `PLAN.md`. The Timeline, the Plan view and the merge notification
 all read it from there.
 
-Each time the app reads the open issues (when the repository opens, then on every fetch), it
-brings `PLAN.md` in step with GitHub and commits only when that changed it (`Sync PLAN.md: add #12,
-close #9`):
+Each time the app reads the open issues (when the repository opens, then on every fetch), it brings
+`PLAN.md` in step with GitHub, in memory only: opening a repository never writes to it. The sync is
+committed together with the next **Save to plan** or **Claim**, in one commit (`Sync PLAN.md: add
+#12, close #9, add T7`):
 
 - an assigned or claimed issue gets a section `## #12 — <title>`, starting on its claim's day (else
   today) and ending on its milestone's due date (else no End: the bar lasts 4 days);
@@ -58,8 +59,8 @@ They stay in your browser until **Claim #12** saves them as #12's Start and End 
 Plan view are saved straight to the plan branch.
 
 Writing needs a token with **Contents: Read and write** (see below). Without one, or with
-`IMPACTMAP_PLAN_WRITE=0`, nothing is committed and the page shows the synced plan anyway, with a
-warning that says what was not saved. A local path commits to its local `impactmap/plan` branch
+`IMPACTMAP_PLAN_WRITE=0`, nothing is committed and the page shows the synced plan anyway; only a
+Save to plan or Claim that could not be saved says so. A local path commits to its local `impactmap/plan` branch
 (without checking it out) only when you save tasks (Save to plan, or the Plan view).
 
 Your own work is left out of the warnings. Your GitHub login is the GitHub token's account (no token:

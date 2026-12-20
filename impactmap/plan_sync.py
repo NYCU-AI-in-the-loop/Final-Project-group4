@@ -12,8 +12,10 @@ GitHub decides the facts, people decide the dates (DECISIONS.md):
 
 sync() and set_dates() only edit text. commit() reads PLAN.md, applies one of them and commits the
 result: on GitHub through the Contents API (retried when someone else committed in between), in a
-local repository on its local plan branch. Nothing is written with IMPACTMAP_PLAN_WRITE=0, or
-without a GitHub token: the edited text is still returned, so the page shows the synced plan.
+local repository on its local plan branch. Opening a repository only syncs in memory (write=False);
+the sync is committed together with Save to plan or Claim, which the user asked for. Nothing is
+written with IMPACTMAP_PLAN_WRITE=0, or without a GitHub token: the edited text is still returned,
+so the page shows the synced plan.
 """
 import os
 import subprocess
@@ -280,8 +282,8 @@ def _commit_local(repo, base, edit, author, write):
     return Result(new, unsaved=changes, warnings=[_not_saved(changes, error)])
 
 
-def sync_github(repo, base, owner_name, issues, claims, today, write=True):
-    """Bring PLAN.md on GitHub's plan branch in step with `issues` and `claims`; a Result."""
+def sync_edit(owner_name, issues, claims, today):
+    """An edit for commit(): PLAN.md in step with `issues` and `claims` (closed issues asked of GitHub)."""
     open_numbers = {i["number"] for i in issues}
 
     def edit(text):
@@ -292,5 +294,24 @@ def sync_github(repo, base, owner_name, issues, claims, today, write=True):
             except Exception:
                 pass                         # asked again on the next sync
         return sync(text, issues, claims, closed, today)
+    return edit
 
-    return commit(repo, base, edit, owner_name, write=write)
+
+def then(*edits):
+    """One edit for commit() made of several, applied in order; their changes add up."""
+    def edit(text):
+        changes = []
+        for one in edits:
+            text, changed = one(text)
+            changes += changed
+        return text, changes
+    return edit
+
+
+def sync_github(repo, base, owner_name, issues, claims, today, write=True):
+    """PLAN.md from GitHub's plan branch brought in step with `issues` and `claims`; a Result.
+
+    The page calls it with write=False: opening a repository never writes to it. The sync is saved
+    with the next Save to plan or Claim (then(sync_edit(...), their edit)).
+    """
+    return commit(repo, base, sync_edit(owner_name, issues, claims, today), owner_name, write=write)

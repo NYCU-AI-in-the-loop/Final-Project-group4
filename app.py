@@ -4,7 +4,7 @@ import json
 import re
 import time
 from collections import Counter
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from html import escape
 from pathlib import Path, PurePosixPath
 
@@ -437,14 +437,15 @@ def also_me_picker(branches):
 
 @st.cache_data(ttl=120, show_spinner="Syncing PLAN.md with GitHub issues...")
 def synced_plan(text, repo_path, base, token_id, fetch, today, facts, _issues, _claims):
-    """plan_sync.Result: PLAN.md on the plan branch, brought in step with the open issues and
-    committed when that changed it. A local path is only read. Every argument but `_issues` and
-    `_claims` is the cache key; `facts` is what the sync reads from those two."""
+    """plan_sync.Result: PLAN.md on the plan branch, brought in step with the open issues. Only in
+    memory: opening a repository never writes to it; with_sync() saves the sync with the next Save
+    to plan or Claim. A local path is only read. Every argument but `_issues` and `_claims` is the
+    cache key; `facts` is what the sync reads from those two."""
     owner_name = github.parse_url(text)
     if not owner_name:
         loaded = plan.read_text(repo_path, base)
         return plan_sync.Result(loaded if loaded is not None else "")
-    return plan_sync.sync_github(repo_path, base, owner_name, _issues, _claims, today)
+    return plan_sync.sync_github(repo_path, base, owner_name, _issues, _claims, today, write=False)
 
 
 def current_plan(issues, claims):
@@ -458,6 +459,17 @@ def current_plan(issues, claims):
                        date.today(), facts, issues, claims)
 
 
+def with_sync(edit, claims_now=None):
+    """`edit` after the issues sync, on a GitHub repository: what the user saves (Save to plan,
+    Claim) also saves the sync, which opening the page only does in memory. `claims_now`: the
+    claims with one just posted, which load_team() has not read yet."""
+    owner_name = github.parse_url(repo_input)
+    if not owner_name:
+        return edit
+    return plan_sync.then(plan_sync.sync_edit(owner_name, issues, claims if claims_now is None else claims_now,
+                                              date.today()), edit)
+
+
 def plan_saved():
     """After this page committed to PLAN.md: read it again on the next run."""
     synced_plan.clear()
@@ -465,7 +477,7 @@ def plan_saved():
 
 def save_plan_tasks(tasks):
     """The Plan view's Save: commit `tasks` to PLAN.md on GitHub's plan branch; returns their ids."""
-    result = plan_sync.commit(repo, base, lambda text: plan_sync.add_tasks(text, tasks),
+    result = plan_sync.commit(repo, base, with_sync(lambda text: plan_sync.add_tasks(text, tasks)),
                               github.parse_url(repo_input), author=me or "impactmap")
     if result.unsaved:
         raise RuntimeError(" ".join(result.warnings) or "nothing was saved.")
@@ -765,10 +777,15 @@ def claim_dialog(issue, files_guess, comment_id=0):
         except github.WriteError as e:
             st.error(str(e))
             return
-        if dates:
-            saved = plan_sync.commit(repo, base, lambda text: plan_sync.set_dates(text, n, issue["title"], me, *dates),
-                                     github.parse_url(repo_input), author=me)
-            warnings = warnings + saved.warnings
+        # The claim's section (with its files, for the merge notification) and the days I dragged
+        # to reach PLAN.md now, with the rest of the sync.
+        posted_claim = claim_comments.Claim(me, files, issue=n, updated_at=datetime.now(timezone.utc).isoformat())
+        saved = plan_sync.commit(
+            repo, base,
+            with_sync((lambda text: plan_sync.set_dates(text, n, issue["title"], me, *dates)) if dates
+                      else (lambda text: (text, [])), claims_now={**claims, n: posted_claim}),
+            github.parse_url(repo_input), author=me)
+        warnings = warnings + saved.warnings
         load_team.clear()
         plan_saved()                 # the claim (and its days) reach PLAN.md on the next run
         del st.session_state[files_key]
@@ -1082,7 +1099,7 @@ def save_plan_dialog():
     if st.button("Save to plan", type="primary", disabled=not (title and owner and my_files)):
         task = plan.Task(plan.next_id(plan_tasks), title, owner, start, end, files=list(my_files),
                          end_set=dragged)
-        result = plan_sync.commit(repo, base, lambda text: plan_sync.add_tasks(text, [task]),
+        result = plan_sync.commit(repo, base, with_sync(lambda text: plan_sync.add_tasks(text, [task])),
                                   owner_name, author=owner)
         if result.unsaved or not result.saved:
             st.error(" ".join(result.warnings) or "Nothing was saved.")

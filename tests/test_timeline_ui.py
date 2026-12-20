@@ -194,3 +194,69 @@ def test_branches_and_files_the_ai_left_bare_are_still_tags(app, monkeypatch):
     shown = html_text(app)
     assert ('Agree on <span class="im-tok im-tok-file">cart.py</span> with <span class="im-tok im-tok-branch">feat/2-coupon-codes</span>, '
             'and watch <span class="im-tok im-tok-branch">fix/4-login-timeout</span>.') in shown
+
+
+def _github_repo(app, monkeypatch, token):
+    """The demo shop as a GitHub repository with issue #30 (assigned to bob) and #31 (nobody's);
+    returns the list of commits made to PLAN.md on the plan branch, which does not exist yet."""
+    from impactmap import github
+    import streamlit as st
+    shop, commits = app.session_state['repo'], []
+    if token:
+        monkeypatch.setenv('GITHUB_TOKEN', token)
+    monkeypatch.setenv('IMPACTMAP_PLAN_WRITE', '1')
+    monkeypatch.setattr(github, 'current_login', lambda: 'kiki' if token else '')
+    monkeypatch.setattr(github, 'prepare', lambda url: (shop, [], []))
+
+    def issue(n, title, assignees):
+        return {'number': n, 'title': title, 'login': 'bob', 'assignees': assignees, 'comments': 0, 'body': '',
+                'url': f'https://github.com/octo/shop/issues/{n}', 'labels': [], 'created_at': '', 'due': ''}
+    monkeypatch.setattr(github, 'open_issues', lambda owner, name: [issue(30, 'Gift wrap', ['bob']),
+                                                                    issue(31, 'Show the cart total', [])])
+    monkeypatch.setattr(github, 'issue_claims', lambda *a: ({}, []))
+    monkeypatch.setattr(github, 'remote_heads', lambda *a: 'same')
+    monkeypatch.setattr(github, 'issue_closed', lambda owner, name, n: '')
+    monkeypatch.setattr(github, 'read_file', lambda *a: None)
+    monkeypatch.setattr(github, 'write_file', lambda *a: commits.append(a[-1]))
+    monkeypatch.setattr(github, 'create_branch', lambda owner, name, branch, path, text, message:
+                        commits.append((message, text)))
+    st.cache_data.clear()
+    app.session_state['repo'] = 'https://github.com/octo/shop'
+    return commits
+
+
+def test_opening_a_github_repository_never_writes_to_it(app, monkeypatch):
+    """PR #46 review: with a token that can write, opening the page created impactmap/plan."""
+    commits = _github_repo(app, monkeypatch, 'test-sync-token')
+    app.run()
+    assert not app.exception and commits == []
+    assert not any('Not saved' in w.value for w in app.warning)
+
+
+def test_without_a_token_the_synced_plan_shows_with_no_warning(app, monkeypatch):
+    """PR #46 review: every view warned "No GitHub token: nothing is saved" to visitors who saved nothing."""
+    commits = _github_repo(app, monkeypatch, None)
+    app.run()
+    assert not app.exception and commits == []
+    assert not any('Not saved' in w.value or 'No GitHub token' in w.value for w in app.warning)
+
+
+def test_a_claim_saves_the_sync_and_the_claimed_section_with_its_files(app, monkeypatch):
+    from impactmap import github
+    commits = _github_repo(app, monkeypatch, 'test-sync-token')
+    posted = []
+    monkeypatch.setattr(github, 'save_claim', lambda owner, name, n, body, comment_id=0, login='':
+                        posted.append(n) or ('https://github.com/octo/shop/issues/31#c1', []))
+    app.run()
+    button(app, 'Add Task').click().run()
+    app.segmented_control(key='task_kind').set_value('Claim an issue').run()
+    app.radio(key='task_issue').set_value(31).run()
+    button(app, 'Next: predict files').click().run()
+    button(app, 'Review & claim #31').click().run()
+    button(app, 'Post comment and assign me').click().run()
+    assert not app.exception and posted == [31]
+    assert len(commits) == 1                               # one commit: the sync and the claim together
+    message, text = commits[0]
+    assert message.startswith('Sync PLAN.md: create impactmap/plan') and '#30' in message and '#31' in message
+    section = text[text.index('## #31'):]
+    assert '**Owner:** kiki' in section and 'shop/cart.py' in section     # its files, for the merge notification

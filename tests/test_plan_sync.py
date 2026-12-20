@@ -248,3 +248,39 @@ def test_a_claims_files_go_into_its_section_and_follow_the_claim():
     dated, _ = plan_sync.set_dates(PLAN, 11, "New", "cat", TODAY, TODAY)
     text, changes = plan_sync.sync(dated, [issue(11, "New")], {11: Claim("cat", ["d.py"])}, {}, TODAY)
     assert changes == ["files of #11"] and "**Files:** `d.py`" in section(text, "## #11")
+
+
+def test_git_input_is_sent_as_bytes_so_windows_keeps_the_line_endings(monkeypatch, repo):
+    """PR #46 review: on Windows, text sent to git in text mode turned "\\n" into "\\r\\n", so mktree
+    named the file "PLAN.md\\r" and the local plan branch could not be read back."""
+    import impactmap.repo_scan as repo_scan
+    real, seen = subprocess.run, []
+
+    def run(cmd, **kw):
+        seen.append((kw.get("input"), kw.get("encoding"), kw.get("text")))
+        return real(cmd, **kw)
+    monkeypatch.setattr(repo_scan.subprocess, "run", run)
+    plan.append(repo, "main", [plan.Task("T2", "Next", "kiki", TODAY, TODAY)], "kiki")
+    sent = [i for i, _, _ in seen if i is not None]
+    assert sent and all(isinstance(i, bytes) for i in sent)                  # never text mode
+    assert all(enc is None and not text for i, enc, text in seen if i is not None)
+    names = real(["git", "-C", str(repo), "ls-tree", "--name-only", "-z", "impactmap/plan"],
+                 capture_output=True).stdout
+    assert names == b"PLAN.md\x00"
+    blob = real(["git", "-C", str(repo), "show", "impactmap/plan:PLAN.md"], capture_output=True).stdout
+    assert b"\r" not in blob
+
+
+def test_a_saved_change_also_saves_the_sync_in_one_commit(monkeypatch, repo):
+    hub = FakeGitHub(monkeypatch, PLAN)
+    task = plan.Task("T2", "Gift notes", "kiki", TODAY, TODAY)
+    edit = plan_sync.then(plan_sync.sync_edit(("o", "r"), [issue(9, "New", ["cat"])], {}, TODAY),
+                          lambda text: plan_sync.add_tasks(text, [task]))
+    result = plan_sync.commit(repo, "main", edit, ("o", "r"))
+    assert hub.commits == ["Sync PLAN.md: add #9, add T2"] and result.saved == ["add #9", "add T2"]
+
+
+def test_the_page_syncs_in_memory_only(monkeypatch, repo):
+    hub = FakeGitHub(monkeypatch)
+    result = plan_sync.sync_github(repo, "main", ("o", "r"), [issue(9, "New", ["cat"])], {}, TODAY, write=False)
+    assert hub.commits == [] and not result.warnings and "#9" in [t.id for t in result.tasks]

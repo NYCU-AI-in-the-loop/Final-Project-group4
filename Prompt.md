@@ -465,3 +465,15 @@ Checked: 49 tests pass; headless AppTest in mock mode: submitting the form rende
 
 **Kept / changed:** _(author: fill in after reading every changed line)_
 **Checked:** 207 tests pass (10 new). A conftest fixture answers any summary call made without a fake client, so UI tests that set a placeholder key stay offline. Not run yet: the real model on this prompt (no eval cases for it).
+
+---
+
+## 2026-12-20 — PR #46 review: write only on Save and Claim, Windows fixes `fix`
+
+**Who:** kiki0518 · **Tool / model:** Claude Code, Claude Opus 5.5 · branch `feat/plan-branch-sync` (PR #46, review by bbbguji) · **Related:** DECISIONS.md 2026-12-20 (opening a repository never writes to it)
+
+1. 「help me check PR#46 comment」→ AI checked the four points against the code; all four held. Asked whether opening the page should keep writing to the repository.
+2. 「write only on Save and Claim, fix all four」→ `git()` sends and reads bytes; `ls-remote` with `-c credential.helper=`; the page syncs with write=False; `plan_sync.sync_edit()` and `then()` let Save to plan and Claim commit the sync with their own edit; a Claim always commits, with its new claim, so the section and files reach PLAN.md.
+
+**Kept / changed:** _(author: fill in after reading every changed line)_
+**Checked:** 241 tests pass (6 new: git input is bytes and the local plan is named `PLAN.md` exactly; a save commits the sync in the same commit; the page syncs in memory only; opening a GitHub repository with a token writes nothing; no warning without a token; a claim saves the sync and its section with files). The UI tests and the bytes test fail on the old code. `ls-remote` with no credential helper still lists a public repository's branches. Not run on Windows.

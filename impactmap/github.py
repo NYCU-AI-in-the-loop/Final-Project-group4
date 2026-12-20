@@ -343,5 +343,8 @@ def remote_heads(repo, owner, name):
     clone; git runs there. Raises RuntimeError when GitHub cannot be reached or refuses.
     """
     env = {**(git_auth_env() or {}), "GIT_TERMINAL_PROMPT": "0"}     # never wait for a password
-    return git(repo, "ls-remote", "--heads", f"https://github.com/{owner}/{name}.git",
+    # No credential helper either: GIT_TERMINAL_PROMPT does not stop Git Credential Manager, which
+    # would open a "Connect to GitHub" window every POLL_SECONDS when GitHub refuses. The token, if
+    # any, goes in a header (git_auth_env()), which needs no helper.
+    return git(repo, "-c", "credential.helper=", "ls-remote", "--heads", f"https://github.com/{owner}/{name}.git",
                env=env, timeout=LS_REMOTE_SECONDS)

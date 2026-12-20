@@ -43,7 +43,8 @@ def test_remote_heads_uses_git_not_the_api_and_never_waits_for_a_password(monkey
         assert github.remote_heads('/clone', 'org', 'repo') == 'aaa\trefs/heads/main\n'
     finally:
         github.use_token(None)
-    assert seen['args'] == ('ls-remote', '--heads', 'https://github.com/org/repo.git')
+    # No credential helper: Git Credential Manager would open a login window on every poll.
+    assert seen['args'] == ('-c', 'credential.helper=', 'ls-remote', '--heads', 'https://github.com/org/repo.git')
     assert 'github_pat_secret' not in ' '.join(seen['args'])          # git() shows its arguments in errors
     assert seen['env']['GIT_TERMINAL_PROMPT'] == '0' and seen['env']['GIT_CONFIG_KEY_0'].endswith('extraHeader')
     assert seen['timeout'] == github.LS_REMOTE_SECONDS
