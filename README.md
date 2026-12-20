@@ -122,7 +122,8 @@ GITHUB_TOKEN=
 
 Set `IMPACTMAP_GITHUB_ONLY=1` when the app runs on a shared server (e.g. Streamlit Cloud secrets).
 The start page then opens GitHub URLs only, never a folder on the server, which would skip GitHub's
-access check. Leave it at `0` on your own machine to open local clones.
+access check, and `GITHUB_TOKEN` is ignored: every visitor would act as its owner. Visitors type
+their own token on the start page. Leave it at `0` on your own machine to open local clones.
 
 Create OpenAI keys at https://platform.openai.com/api-keys and Claude keys in
 https://platform.claude.com/ under API Keys. The provider you use needs API access/credits.
@@ -132,6 +133,13 @@ Never commit `.env` (already gitignored).
 ### GitHub token
 
 `GITHUB_TOKEN` in `.env` lets the app call the GitHub API as you. What needs it:
+
+A token typed on the start page is used for that browser session only. Tick **Remember this token
+in this browser** to keep it in the browser's local storage (`impactmap.github_token`) for the next
+visit: the start page then says "Using the token saved in this browser". Untick it and press Next to
+forget it; a saved token GitHub no longer accepts is forgotten by itself. The server never stores
+it. Anything else running on the page could read local storage, so do not tick it on a shared
+computer, and prefer a fine-grained token with an expiry.
 
 | Feature | Without a token | With a token |
 |---|---|---|
