@@ -148,7 +148,7 @@ provider and model, once per set of facts.
 | | |
 |---|---|
 | Task | Facts from git → a one-sentence headline and up to 5 ordered steps |
-| Input | The task title (inside `<task>`, tags stripped, 300 chars), and as JSON: my files, where they came from, whether the issue can be claimed, and each collision's ref, author, status, relation (`same_issue`, `same_files`, `imports`) and shared files |
+| Input | The task title (inside `<task>`, tags stripped, 300 chars), and as JSON: my files, where they came from, `claim` (`claim` or `update`; left out when there is nothing to claim, and the prompt then forbids the word), and each collision's ref, author, status, relation (`same_issue`, `same_files`, `imports`) and shared files |
 | Output | JSON: `headline`, `steps: [{text, refs}]` |
 | What it does **not** do | Find collisions or people. It only orders and words what git found |
 
@@ -158,5 +158,7 @@ provider and model, once per set of facts.
 step or an API error → the rule-written steps with a warning. Mock mode and no key → rules, no call.
 
 **Known gaps:** names in free text are not checked (the prompt says to use refs; the UI shows the
-author under each step from git). Not evaluated with the real model yet: `evals/` has no cases for
-this step.
+author under each step from git). Claiming is steered by the prompt only, not checked: before
+`claim` was left out, Haiku told the user to claim an unclaimable task in 1 of 4 runs (PR #45
+review) and named the internal field in 2 of 6; after, 0 of 6, and 3 of 3 still said to claim
+when it could. Not evaluated with the real model yet: `evals/` has no cases for this step.

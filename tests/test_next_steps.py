@@ -138,3 +138,18 @@ def test_branch_refs_are_code_and_issue_refs_stay_plain():
     assert s.steps[0].text == ("Message the owners of `feat/7b-rate-limit` and `feat/7c-analyze-api` before you "
                                "start, since both touch `api/auth.py` (#12).")
     assert rule_summary(f).steps[0].text.startswith("`feat/7b-rate-limit` also edits `api/auth.py`")
+
+
+def test_the_ai_sees_a_claim_field_only_when_there_is_something_to_claim():
+    payload = {"headline": "Talk first.", "steps": [{"text": "Talk about #12.", "refs": ["#12"]},
+                                                    {"text": "Agree with them.", "refs": ["bob-auth"]}]}
+
+    def sent_task(**kw):
+        sent = {}
+        summarize(facts(**kw), "openai", "m", client=openai_client(payload, sent))
+        return json.loads(sent["messages"][1]["content"].split("Facts:\n", 1)[1])["task"]
+
+    assert sent_task(claim_issue=12)["claim"] == "claim"
+    assert sent_task(claim_issue=12, claimed=True)["claim"] == "update"
+    nothing = sent_task()
+    assert "claim" not in nothing and "can_claim" not in nothing and "claimed" not in nothing

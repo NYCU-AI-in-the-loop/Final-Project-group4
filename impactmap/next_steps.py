@@ -35,6 +35,10 @@ Reply with JSON only:
 
 - At most {MAX_STEPS} steps, the most urgent first: work on the same issue, then the same files,
   then files that import theirs, then checking the file list, then claiming or starting.
+- Claiming: if task.claim is "claim", say to claim the issue; if it is "update", say to update the claim if
+  the file list changed. If the facts have no task.claim, do not use the word "claim" at all (not even to
+  say the task cannot be claimed); say to add the task to the plan and start a branch instead.
+- Do not write the names of the JSON fields (is_guess, files_from, relation...) in the text.
 - Every collision with relation "same_issue" or "same_files" must be named in some step's refs.
 - refs: the "ref" values of the collisions the step is about; [] if none. Use no other refs.
 - Refer to teammates' work by its ref; do not write people's names (the tool shows them under each step).
@@ -148,7 +152,9 @@ def summarize(facts, provider, model, client=None, empty_steps=()):
     rules = rule_summary(facts, empty_steps)
     if not facts["task"]["files"]:
         return rules                     # nothing to summarize: the empty-analysis steps say what to do
-    shown = {k: v for k, v in facts["task"].items() if k != "title"}
+    shown = {k: v for k, v in facts["task"].items() if k not in ("title", "can_claim", "claimed")}
+    if facts["task"]["can_claim"] or facts["task"]["claimed"]:
+        shown["claim"] = "claim" if facts["task"]["can_claim"] else "update"   # absent: the AI must not mention it
     user = (f"<task>\n{_task_text(facts)}\n</task>\n\nFacts:\n"
             + json.dumps({"task": shown, "collisions": facts["collisions"]}, indent=1))
     try:
