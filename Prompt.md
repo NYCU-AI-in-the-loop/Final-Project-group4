@@ -545,3 +545,20 @@ Checked: 49 tests pass; headless AppTest in mock mode: submitting the form rende
 
 **Kept / changed:** _(author: fill in after reading every changed line)_
 **Checked:** 213 tests pass (6 Also me tests removed).
+
+---
+
+## 2026-12-20 — Hover cards, details panel, Save to plan suggestions `ui`
+
+**Who:** kiki0518 · **Tool / model:** Claude Code, Claude Opus 5.5 · branch `feat/timeline-only` · **Related:** DECISIONS.md 2026-12-20 (hover card and details panel; Save to plan suggests a title and description)
+
+1. 「help me change the UI just for clicking/hover issue, use UI_ref: D1-D3, H1-H2」→ AI added `impactmap/details.py` (one set of facts for both), a floating hover card in `timeline_board.js` in place of the plain tooltip, and the Details dialog as a panel on the right; Predict files for an assigned issue with no files. Checked against the refs in headless Chrome on the RightWay repository.
+2. 「跳出來的 dialog (claim issue/edit file list)都應該要在畫面中垂直置中」→ every dialog centered with auto margins (a taller one still starts at the top and scrolls).
+3. 「save to plan 應該要給一個 processing 後 suggest 的 title 並且把原本的敘述整理成 description」, dates should be picked, remove the "no end date yet" note, After should start with the tasks that conflict, does After notify? → `task_text.py` (new prompt, rules fallback), description as `> ` lines in PLAN.md, a date range, After from tasks sharing my files. Answer: yes, the merge comment @-mentions a task's owner when a task in its After merges, if that task has a Branch, the PR is merged with a merge commit and the repository has the notify workflow.
+4. 「Owner (GitHub login) 改成 author 應該要讓人可以選擇的 會有目前 user 的 recommendation」→ an Author selectbox, me first.
+5. A KeyError in the Claim dialog's folder checkbox → its callback no longer reads its own key (not reproduced; likely a rerun in between cleared it).
+6. 「這邊的圖例可以刪掉不用顯示」→ the legend of card kinds removed.
+7. 「幫我 rebase, commit push」→ rebased onto main (#46, #47, #48): Claim and Save to plan keep #46's single commit with the sync; this branch's Claim layout and After kept.
+
+**Kept / changed:** _(author: fill in after reading every changed line)_
+**Checked:** 250 tests pass (new: `test_details.py`, `test_task_text.py`, a folder unchecks all, Save to plan's description and author). Browser (mock mode, nothing posted): hover, panel, D3 Predict files, centered dialogs, Claim folders after the rebase. Not checked: the title/description prompt with a real model.
