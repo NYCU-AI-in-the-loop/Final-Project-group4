@@ -56,6 +56,48 @@ def test_selection_precedence(monkeypatch):
         resolve_model('invalid')
 
 
+@pytest.mark.parametrize('payload,stop', [(PAYLOAD, 'max_tokens'), ({'files': []}, 'end_turn'),
+                                         ([], 'end_turn')])
+def test_bad_claude_output_falls_back(payload, stop):
+    result = predict('Update auth flow', ['api/auth.py'], provider='claude',
+                     client=claude_client(payload, {}, stop))
+    assert result.source == 'keyword'
+    assert result.provider == 'claude'
+
+
+def test_claude_off_topic():
+    with pytest.raises(OffTopic):
+        predict('Tell me a joke', ['api/auth.py'], provider='claude',
+                client=claude_client({'off_topic': True, 'files': []}, {}))
+
+
+def test_mock_does_not_call_provider(monkeypatch):
+    monkeypatch.setenv('IMPACTMAP_MOCK', '1')
+    monkeypatch.setenv('IMPACTMAP_MOCK_DELAY', '0')
+    result = predict('Add password reset', ['backend/app/api/routes/login.py'], provider='claude')
+    assert result.source == 'mock'
+    assert result.provider == result.model == ''
+
+
+def test_missing_key_fallback():
+    result = predict('Update auth flow', ['api/auth.py'], provider='claude')
+    assert result.source == 'keyword'
+
+
+def test_openai_request_uses_selected_model():
+    sent = {}
+    def create(**kwargs):
+        sent.update(kwargs)
+        return SimpleNamespace(choices=[SimpleNamespace(finish_reason='stop',
+            message=SimpleNamespace(content=json.dumps(PAYLOAD)))])
+    client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+    result = predict('Update auth flow', ['api/auth.py'], provider='openai', client=client)
+    assert result.provider == 'openai'
+    assert sent['model'] == 'gpt-6-luna'
+    assert sent['reasoning_effort'] == 'none'
+    assert 'temperature' not in sent
+
+
 def test_ui_unavailable_repository_says_so(monkeypatch):
     import dotenv
     import streamlit as st

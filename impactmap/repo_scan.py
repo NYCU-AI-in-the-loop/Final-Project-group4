@@ -168,7 +168,7 @@ def commit_subjects(repo, shas):
     return {p[0]: (p[1], p[2]) for p in parts if len(p) == 3}
 
 
-MERGE_PR_RE =re.compile(r"^Merge pull request #(\d+) from [^/\s]+/(\S+)")
+MERGE_PR_RE = re.compile(r"^Merge pull request #(\d+) from [^/\s]+/(\S+)")
 MERGE_BRANCH_RE = re.compile(r"^Merge (?:remote-tracking )?branch '([^']+)'")
 MAX_MERGES = 50
 

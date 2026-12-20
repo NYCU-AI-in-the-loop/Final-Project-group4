@@ -14,12 +14,12 @@ deployment, security check.
 **Start:** 2026-12-13
 **End:** 2026-12-15
 **Branch:** feat/planning-page
-**Files:** `impactmap/plan.py`, `impactmap/planning_page.py`, `app.py`
+**Files:** `impactmap/plan.py`, `app.py`
 
 ## T2 — 分析完後建立通知與未來專案
 **Owner:** kiki0518
 **Start:** 2026-12-13
 **End:** 2026-12-17
-**Files:** `app.py`, `impactmap/planning_page.py`, `impactmap/notify.py`, `.github/workflows/notify-on-merge.yml`
+**Files:** `app.py`, `impactmap/notify.py`, `.github/workflows/notify-on-merge.yml`
 
 Two branches: `feat/plan-from-analysis` (Plan this task button), then `feat/merge-notifications`.

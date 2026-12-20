@@ -562,3 +562,14 @@ Checked: 49 tests pass; headless AppTest in mock mode: submitting the form rende
 
 **Kept / changed:** _(author: fill in after reading every changed line)_
 **Checked:** 250 tests pass (new: `test_details.py`, `test_task_text.py`, a folder unchecks all, Save to plan's description and author). Browser (mock mode, nothing posted): hover, panel, D3 Predict files, centered dialogs, Claim folders after the rebase. Not checked: the title/description prompt with a real model.
+
+---
+
+## 2026-12-20 — PR #49 review fixes `fix`
+
+**Who:** kiki0518 · **Tool / model:** Claude Code, Claude Opus 5.5 · branch `feat/timeline-only` · **Related:** PR #49 review by bbbguji
+
+1. 「help me read the PR comment of #49 and fix it」→ AI restored the five `predictor.predict()` tests deleted with the old views (`test_bad_claude_output_falls_back`, `test_claude_off_topic`, `test_mock_does_not_call_provider`, `test_missing_key_fallback`, `test_openai_request_uses_selected_model`; only the model-picker UI test stays removed), took `impactmap/planning_page.py` out of T1 and T2 in PLAN.md, said in DECISIONS that the Also me popover was removed later that day, and fixed the spacing of `MERGE_PR_RE`.
+
+**Kept / changed:** _(author: fill in after reading every changed line)_
+**Checked:** 257 tests pass.
