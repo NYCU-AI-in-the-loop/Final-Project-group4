@@ -159,7 +159,16 @@ def commit_dates(repo, shas):
     return dict(line.split(" ", 1) for line in out.splitlines() if " " in line)
 
 
-MERGE_PR_RE = re.compile(r"^Merge pull request #(\d+) from [^/\s]+/(\S+)")
+def commit_subjects(repo, shas):
+    """{sha: (subject, "YYYY-MM-DD")} for the given commits, in one git call (author date)."""
+    if not shas:
+        return {}
+    out = git(repo, "show", "-s", "--format=%H%x1f%s%x1f%as", *shas)
+    parts = (line.split("\x1f") for line in out.splitlines())
+    return {p[0]: (p[1], p[2]) for p in parts if len(p) == 3}
+
+
+MERGE_PR_RE =re.compile(r"^Merge pull request #(\d+) from [^/\s]+/(\S+)")
 MERGE_BRANCH_RE = re.compile(r"^Merge (?:remote-tracking )?branch '([^']+)'")
 MAX_MERGES = 50
 

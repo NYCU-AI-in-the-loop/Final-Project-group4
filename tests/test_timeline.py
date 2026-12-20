@@ -153,7 +153,6 @@ def test_finished_work_is_greyed_out_and_never_a_collision():
     cls = {m[1]: m[0] for m in __import__("re").findall(r'class="([^"]*)" data-id="([^"]*)"', out)}
     assert "imt-past" in cls["done:pr/3"] and "imt-dim" not in cls["done:pr/3"]
     assert "imt-same" in cls["branch:a"]
-    assert "Merged" in timeline.legend({"merged"})
 
 
 def test_merged_work_comes_from_merge_commits(tmp_path):

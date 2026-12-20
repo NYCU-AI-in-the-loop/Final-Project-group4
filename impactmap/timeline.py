@@ -31,6 +31,7 @@ from datetime import date, timedelta
 from hashlib import md5
 from html import escape
 
+from impactmap.details import AVATAR_COLORS, CSS as DETAILS_CSS, initials
 from impactmap.github import issue_in_branch_name
 from impactmap.plan import OPEN_DAYS
 
@@ -55,7 +56,6 @@ ROLES = {   # collision role: (legend label, stripe color); "dim" is every card 
     "mine": ("Your task", "#67d4f5"),
     "dim": ("Unrelated", "#4b5563"),
 }
-AVATAR_COLORS = ["#f9a8d4", "#93c5fd", "#86efac", "#fcd34d", "#c4b5fd", "#fdba74"]
 
 
 @dataclass
@@ -298,24 +298,9 @@ def pack(all_bars, order=()):
     return ordered
 
 
-def initials(name):
-    """Two letters for an avatar: "Hans Liao" -> "HL", "hansliao2015" -> "HA", "vv-chang" -> "VC"."""
-    words = [w for w in re.split(r"[\s._-]+", name) if w]
-    if len(words) >= 2:
-        return (words[0][0] + words[1][0]).upper()
-    letters = re.sub(r"[^A-Za-z]", "", name) or name or "?"
-    return letters[:2].upper()
-
-
 def _avatar(name):
     color = AVATAR_COLORS[int(md5(name.lower().encode()).hexdigest(), 16) % len(AVATAR_COLORS)]
-    return f'<span class="imt-av" style="background:{color}" title="{escape(name)}">{escape(initials(name))}</span>'
-
-
-def legend(kinds):
-    """Legend items for the kinds that are on the chart, in KINDS order."""
-    return "".join(f'<span class="imt-key"><i style="background:{color}"></i>{label}</span>'
-                   for kind, (label, color) in KINDS.items() if kind in kinds)
+    return f'<span class="imt-av" style="background:{color}">{escape(initials(name))}</span>'
 
 
 def role_legend():
@@ -324,14 +309,15 @@ def role_legend():
                    for role, (label, color) in ROLES.items())
 
 
-def html(all_bars, today, roles=None, fresh=()):
+def html(all_bars, today, roles=None, fresh=(), hover=None):
     """The chart's markup (its CSS is CSS, a separate string).
 
     `roles`: {card id: (role, badge)} with role "same", "imports" or "mine" (ROLES); when given,
     every other in-flight card is dimmed. Finished work is always greyed out. `fresh`: card ids
     that just started or were merged (live.changes()), drawn with a glow. Each card carries
     data-id, and data-url when it has a GitHub page; my own task also data-from and data-to, its
-    days. The chart is one column per day from first_day() (data-first-day) to last_day();
+    days. `hover`: {card id: details.hover_html()}, the card shown while the pointer rests on a bar
+    (timeline_board.js); a bar without one keeps a plain tooltip. The chart is one column per day from first_day() (data-first-day) to last_day();
     data-today is today's column, which timeline_board scrolls to.
     """
     start_day = first_day(all_bars, today)
@@ -366,6 +352,10 @@ def html(all_bars, today, roles=None, fresh=()):
         if b.url:
             tip += "\nDouble-click to open on GitHub"
         url = f' data-url="{escape(b.url)}"' if b.url.startswith("https://github.com/") else ""
+        card = (hover or {}).get(b.card_id)
+        # The hover card replaces the plain tooltip; it is already escaped by details.hover_html().
+        tip_attr = "" if card else f' title="{escape(tip)}"'
+        card = f'<template class="imt-hc-src">{card}</template>' if card else ""
         # My own task: a handle on each end moves its start or end by whole days (timeline_board.js).
         handles, dates = "", ""
         if b.resizable:
@@ -375,8 +365,8 @@ def html(all_bars, today, roles=None, fresh=()):
                        '<span class="imt-handle imt-handle-end" data-edge="end" title="Drag to change the end"></span>')
         body.append(
             f'<div class="{" ".join(classes)}" data-id="{escape(b.card_id)}"{url}'
-            + (f' data-row="{b.row}"' if movable(b) else "") + f'{dates} style="{style}" '
-            f'title="{escape(tip)}">{handles}'
+            + (f' data-row="{b.row}"' if movable(b) else "") + f'{dates} style="{style}"'
+            f'{tip_attr}>{handles}{card}'
             f'<span class="imt-stripe" style="background:{stripe}"></span>'
             f'<span class="imt-avs">{"".join(_avatar(p) for p in b.people[:3])}</span>'
             f'<span class="imt-text"><span class="imt-title">{escape(b.title)}</span>'
@@ -487,4 +477,5 @@ CSS = """
 .imt-bar.imt-resizing { z-index: 6; transition: none; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45); }
 .imt-key i.imt-key-mine { background: transparent !important; border: 1.5px dashed #67d4f5; box-sizing: border-box; }
 """
+CSS += DETAILS_CSS
 STYLE = "<style>" + CSS + "</style>"

@@ -185,6 +185,35 @@ header[data-testid="stHeader"] { display: none; }
 .im-load-bar::after { content: ""; position: absolute; top: 0; left: 0; width: 22%; height: 100%;
   border-radius: 2px; background: #67d4f5; animation: im-load-run 1.6s ease-in-out infinite alternate; }
 @keyframes im-load-run { from { transform: translateX(0); } to { transform: translateX(355%); } }
+/* Every dialog (Add Task, Claim, Edit file list...) is centered vertically. Auto margins, not
+   align-items: a dialog taller than the window then starts at the top and scrolls, never cut off. */
+[data-testid="stDialog"] > div { margin-top: auto; margin-bottom: auto; }
+/* A card's details (UI_ref D1-D3): a panel along the right edge, full height, over the dimmed page.
+   Its dialog title is only for screen readers; the header and body rules run edge to edge. */
+[data-testid="stDialog"]:has(.st-key-im_details_head) { padding: 0; justify-content: flex-end;
+  align-items: stretch; background: rgba(5, 8, 12, 0.6); }
+[data-testid="stDialog"]:has(.st-key-im_details_head) > div { width: min(600px, 100vw) !important; max-width: none;
+  height: 100vh; max-height: none; margin: 0; overflow-y: auto; border-radius: 0; border: 0;
+  border-left: 1px solid #262d3a; background: #10151d; animation: im-slide 0.18s ease-out; }
+[role="dialog"]:has(.st-key-im_details_head) { width: 100% !important; max-width: none; min-height: 100%;
+  border-radius: 0; border: 0; background: transparent; }
+.st-key-im_details_desc h1, .st-key-im_details_desc h2, .st-key-im_details_desc h3,
+.st-key-im_details_desc h4 { font-size: 16px; font-weight: 700; padding: 10px 0 2px; }
+@keyframes im-slide { from { transform: translateX(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+[role="dialog"]:has(.st-key-im_details_head) > h2 { position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip-path: inset(50%); padding: 0; margin: 0; }
+[role="dialog"]:has(.st-key-im_details_head) > button[aria-label="Close"] { top: 26px; right: 26px; z-index: 2; }
+[data-testid="stLayoutWrapper"]:has(> .st-key-im_details_head) { margin: -8px -24px 0; width: calc(100% + 48px) !important;
+  max-width: none; }
+.st-key-im_details_head { padding: 30px 64px 24px 28px; border-bottom: 1px solid #262d3a; }
+.st-key-im_details_body { padding: 8px 4px 24px; }
+.st-key-im_details_desc { font-size: 15px; }
+.st-key-im_details_desc p, .st-key-im_details_desc li { line-height: 1.6; }
+.st-key-im_details_about { border: 1px dashed #2c3444; border-radius: 10px; background: #0f141c;
+  padding: 16px 18px; gap: 8px; }
+.st-key-im_details_unknown { border: 1px solid #1e3a5f; border-radius: 10px; background: #0f1b2b;
+  padding: 16px 18px; gap: 14px; color: #cfe3ff; }
+.st-key-im_details_body .imd.imd-label { margin-bottom: -6px; }
 .im-load-step { margin-top: 12px; font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; color: #9aa4b2;
   min-height: 1.3em; max-width: 640px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style>

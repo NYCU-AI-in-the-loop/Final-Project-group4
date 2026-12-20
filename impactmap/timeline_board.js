@@ -13,6 +13,7 @@
 const CLICK_DELAY = 250;
 const VISIBLE_DAYS = 12;          // timeline.DAYS_BEFORE + DAYS_AFTER + 1
 const DRAG_START = 5;             // px the pointer moves before a press becomes a drag
+const HOVER_DELAY = 350;          // ms the pointer rests on a card before its hover card shows
 
 // Where the user left the chart, so a rerun (a card click, Add Task) does not jump back to today.
 let lastScroll = null;
@@ -194,10 +195,47 @@ function setUp(root, setTriggerValue) {
     }, { passive: false });
   }
 
+  // The hover card (UI_ref H1, H2): one floating card for the whole chart, filled from the bar's
+  // <template class="imt-hc-src"> (built and escaped by details.hover_html()) once the pointer has
+  // rested on the bar for HOVER_DELAY ms. It sits under the bar near the pointer, or above the bar
+  // when there is no room below; it never takes the pointer, and goes away on leave, press or drag.
+  let float = root.querySelector('.imd-float');
+  if (!float) {
+    float = document.createElement('div');
+    float.className = 'imd-float';
+    root.appendChild(float);
+  }
+  let hoverTimer = null;
+  const hide = () => { clearTimeout(hoverTimer); float.classList.remove('imd-shown'); };
+  const show = (bar, x) => {
+    const src = bar.querySelector('template.imt-hc-src');
+    if (!src || root.classList.contains('imt-dragging')) return;
+    float.innerHTML = src.innerHTML;
+    const box = bar.getBoundingClientRect();
+    const width = float.offsetWidth;
+    const height = float.offsetHeight;
+    const left = Math.max(8, Math.min(x - 60, window.innerWidth - width - 8));
+    const below = box.bottom + 8;
+    const top = below + height <= window.innerHeight - 8 ? below : Math.max(72, box.top - height - 8);
+    float.style.left = `${left}px`;
+    float.style.top = `${top}px`;
+    float.classList.add('imd-shown');
+  };
+  scroller.addEventListener('scroll', hide);
+  window.addEventListener('scroll', hide, { passive: true });
+  scroller.addEventListener('pointerdown', hide);
+
   root.querySelectorAll('.imt-bar[data-id]').forEach((card) => {
     let timer = null;
+    card.addEventListener('pointerenter', (e) => {
+      clearTimeout(hoverTimer);
+      const x = e.clientX;
+      hoverTimer = setTimeout(() => show(card, x), HOVER_DELAY);
+    });
+    card.addEventListener('pointerleave', hide);
     card.addEventListener('click', () => {
       clearTimeout(timer);
+      hide();
       timer = setTimeout(() => setTriggerValue('clicked', card.dataset.id), CLICK_DELAY);
     });
     card.addEventListener('dblclick', () => {

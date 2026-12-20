@@ -50,7 +50,7 @@ def test_the_page_styles_are_on_every_page(app):
 
 def test_add_task_draws_my_task_and_marks_who_edits_the_same_files(app):
     assert not app.exception
-    assert 'Open PR' not in html_text(app) and 'Branch' in html_text(app)    # legend of kinds
+    assert 'class="imt-key"' not in html_text(app)  # no legend of kinds: the hover card says what a card is
     button(app, 'Add Task').click().run()
     button(app, 'Analyze').click().run()            # nothing typed yet
     assert app.error[0].value == 'Describe the change first.' and not app.asked
@@ -110,7 +110,7 @@ def test_an_edited_file_list_is_compared_without_asking_the_ai_again(app):
 
 def test_merged_work_is_on_the_timeline_but_not_counted_as_in_progress(app):
     shown = html_text(app)
-    assert '3 items in progress' in shown and 'Merged' in shown       # legend: the demo's merged T1
+    assert '3 items in progress' in shown and 'Merged' not in shown   # finished work has no legend entry
     chart = app.get('bidi_component')[0].proto.json
     assert 'T1 Order history page' in chart and 'imt-past' in chart
 
@@ -167,19 +167,26 @@ def test_a_new_feature_saved_to_the_plan_shows_on_a_teammates_open_timeline(app,
     button(app, 'Analyze').click().run()
     button(app, 'Save to plan').click().run()
     in_dialog = lambda: [b for b in app.button if b.label == 'Save to plan'][-1]   # after the summary bar's
-    assert in_dialog().disabled                # no token, so no login: the owner must be typed
+    assert in_dialog().disabled                # no token, so no login: the author must be chosen
     after = next(m for m in app.multiselect if m.label == 'After')
     assert after.value == ['T2']               # shop/cart.py waits for alice's T2 (in progress)
-    next(t for t in app.text_input if t.label == 'Owner (GitHub login)').input('kiki').run()
+    # No AI key in tests: the title is the first sentence and the description the text as typed.
+    assert next(t for t in app.text_input if t.label == 'Title').value == 'Gift notes'
+    next(t for t in app.text_area if t.label == 'Description').input('Let buyers add a gift note.').run()
+    author = next(s for s in app.selectbox if s.label == 'Author')
+    assert author.value is None and 'alice' in author.options
+    author.set_value('alice').run()          # planned for a teammate (typing a new login: browser only)
     in_dialog().click().run()
     assert not app.exception
     assert any('Saved T7 Gift notes' in s.value for s in app.success)
     assert 'intention' not in app.session_state           # my draft became a PLAN.md task
     assert 'T7 Gift notes' in chart_html(app)               # drawn as a planned task, also for me
     text = plan.read_text(repo, 'main')
-    assert '## T7 — Gift notes\n**Owner:** kiki\n' in text and '**Files:** `shop/cart.py`' in text
+    assert '## T7 — Gift notes\n**Owner:** alice\n' in text and '**Files:** `shop/cart.py`' in text
     # The branch to start with, so the timeline sees T7 start and merge; and what it waits for.
     assert '**Branch:** t7-gift-notes' in text and '**After:** T2' in text
+    assert '\n> Let buyers add a gift note.\n' in text and '**End:** ' in text
+    assert plan.parse(text)[0][-1].description == 'Let buyers add a gift note.'
 
     teammate.run()
     assert not teammate.exception
@@ -365,7 +372,12 @@ def test_claim_dialog_lists_files_by_folder_suggests_more_and_posts_only_the_che
     fold.click().run()                                                     # a folder collapses
     assert not any(c.key == 'claim:https://github.com/octo/shop:30:file:shop/web.py' for c in app.checkbox)
     next(b for b in app.button if b.key == 'claim:https://github.com/octo/shop:30:fold:shop/').click().run()
-    app.checkbox(key=f'claim:https://github.com/octo/shop:30:folder:shop/').check().run()   # the folder checks all
+    folder = 'claim:https://github.com/octo/shop:30:folder:shop/'
+    app.checkbox(key=folder).check().run()                                  # the folder checks all
+    assert selected('3 of 3')
+    app.checkbox(key=folder).uncheck().run()                                # and unchecks all
+    assert selected('1 of 3') and not app.exception                        # README.md is not in shop/
+    app.checkbox(key=folder).check().run()
     app.checkbox(key='claim:https://github.com/octo/shop:30:file:shop/cart.py').uncheck().run()
     button(app, 'Post comment & claim #30').click().run()
     assert not app.exception and len(posted) == 1
