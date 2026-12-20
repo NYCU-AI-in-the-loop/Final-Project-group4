@@ -199,10 +199,16 @@ def plan_ref(repo, base):
     return next((r for r in (PLAN_BRANCH, f"origin/{PLAN_BRANCH}") if _has_plan(repo, r)), base)
 
 
+def lf(text):
+    """`text` with LF line endings. A PLAN.md committed with CRLF (Windows) would otherwise get
+    mixed endings when a section is added, since git() no longer converts them on read."""
+    return None if text is None else text.replace("\r\n", "\n")
+
+
 def read_text(repo, base):
     """PLAN.md's text from plan_ref(), or None when there is none."""
     ref = plan_ref(repo, base)
-    return git(repo, "show", f"{ref}:{PLAN_FILE}") if _has_plan(repo, ref) else None
+    return lf(git(repo, "show", f"{ref}:{PLAN_FILE}")) if _has_plan(repo, ref) else None
 
 
 def read(repo, base):

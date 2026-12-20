@@ -271,6 +271,19 @@ def test_git_input_is_sent_as_bytes_so_windows_keeps_the_line_endings(monkeypatc
     assert b"\r" not in blob
 
 
+def test_a_plan_committed_with_crlf_is_written_back_with_lf_only(monkeypatch, repo):
+    """PR #46 review: git() keeps the bytes, so a CRLF PLAN.md got mixed endings when a section was added."""
+    (repo / "PLAN.md").write_bytes(PLAN.replace("\n", "\r\n").encode())
+    git(repo, "commit", "-qam", "crlf plan")
+    assert "\r" not in plan.read_text(repo, "main")
+    plan.append(repo, "main", [plan.Task("T2", "Next", "kiki", TODAY, TODAY)], "kiki")
+    blob = subprocess.run(["git", "-C", str(repo), "show", "impactmap/plan:PLAN.md"], capture_output=True).stdout
+    assert b"\r" not in blob and b"## T2" in blob
+    hub = FakeGitHub(monkeypatch, PLAN.replace("\n", "\r\n"))       # the same file read from GitHub
+    plan_sync.sync_github(repo, "main", ("o", "r"), [issue(9, "New", ["cat"])], {}, TODAY)
+    assert hub.commits and "\r" not in hub.text
+
+
 def test_a_saved_change_also_saves_the_sync_in_one_commit(monkeypatch, repo):
     hub = FakeGitHub(monkeypatch, PLAN)
     task = plan.Task("T2", "Gift notes", "kiki", TODAY, TODAY)

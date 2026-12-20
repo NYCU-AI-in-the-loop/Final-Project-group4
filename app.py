@@ -766,9 +766,12 @@ def claim_dialog(issue, files_guess, comment_id=0):
     st.code(body, language="markdown")
     # The days I dragged my task to on the timeline go to PLAN.md with the claim.
     dates = intent.get("dates") if intent and intent["issue"] == n else None
-    if dates:
-        st.caption(f"Also saves {dates[0]:%m/%d} – {dates[1]:%m/%d} as #{n}'s Start and End in "
-                   f"{plan.PLAN_FILE} on `{plan.PLAN_BRANCH}`.")
+    # A Claim always commits PLAN.md (the first one creates the plan branch): say so before posting.
+    if plan_sync.writing_enabled():
+        what = (f"your files and {dates[0]:%m/%d} – {dates[1]:%m/%d} as its Start and End" if dates
+                else "your files")
+        st.caption(f"Also saves #{n} with {what} in {plan.PLAN_FILE} on `{plan.PLAN_BRANCH}`"
+                   " (created on the first save).")
     label = "Update comment" if comment_id else "Post comment and assign me"
     if st.button(label, type="primary", disabled=not files):
         try:

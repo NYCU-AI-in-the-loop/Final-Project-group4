@@ -217,7 +217,7 @@ def _seed(repo, base):
     """The text a new plan branch starts from: PLAN.md on `base` if it has one."""
     if subprocess.run(["git", "-C", str(repo), "cat-file", "-e", f"{base}:{PLAN_FILE}"],
                       capture_output=True).returncode == 0:
-        return git(repo, "show", f"{base}:{PLAN_FILE}")
+        return plan.lf(git(repo, "show", f"{base}:{PLAN_FILE}"))
     return None
 
 
@@ -238,7 +238,7 @@ def commit(repo, base, edit, owner_name=None, author="impactmap", write=True):
             new, changes = edit(text)
             return Result(new, unsaved=changes, warnings=[
                 f"Could not read {PLAN_FILE} from GitHub ({e}); showing the plan as last fetched."])
-        text, sha = found if found else (_seed(repo, base), None)
+        text, sha = (plan.lf(found[0]), found[1]) if found else (_seed(repo, base), None)
         new, changes = edit(text)
         if found is None:
             changes = [f"create {PLAN_BRANCH}", *changes]
