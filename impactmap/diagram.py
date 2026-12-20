@@ -1,29 +1,15 @@
-"""The team diagram's content: who is working on what, as cards on a git graph.
+"""Who is working on what, as cards: the facts the Timeline draws.
 
-cards() gathers the facts (git branches, open PRs, issues, claim comments) into Card objects;
-elements() turns cards into Cytoscape elements with fixed positions, so the git graph always
-looks the same for the same repository state.
-
-A card on the diagram shows only its branch name and issue number; everything else (title,
-author, files) is in its hover tip, and in the details panel when clicked.
+cards() gathers the facts (git branches, open PRs, issues, claim comments) into Card objects.
 
 Collisions are only computed against one intention ("I want to build X", "I'm working on #12"):
-with no intention the board is neutral; with one, it marks the cards that collide with it.
+with no intention nothing collides; with one, collisions() names the cards that collide with it.
 """
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
 from . import identity, repo_scan
 from .github import link_issues
-
-MAIN_COMMITS = 5      # commits of the base branch shown
-MAX_DOTS = 3          # commits shown per branch; older ones collapse into "+N"
-STEP = 60             # px between commits
-LANE = 60             # px between rows
-NODE_H = 32
-MAX_TIP_FILES = 8
-MIN_HEIGHT, MAX_HEIGHT = 320, 620   # px the rows need, at least; the board itself is larger
-MAX_LABEL = 30        # characters on a card; the full name is in its hover tip
 
 STATUS = {
     "pr": "PR open",
@@ -32,7 +18,6 @@ STATUS = {
     "unknown": "assigned, files unknown",
     "draft": "your intention (only you)",
 }
-LANE_ORDER = ["draft", "pr", "branch", "planned", "unknown"]
 
 
 @dataclass
@@ -154,129 +139,9 @@ def work_label(card):
     return f"#{card.issue}" if card.issue else (card.branch or card.id.split(":", 1)[1])
 
 
-def node_label(card):
-    """What the diagram shows: the branch name and the issue number, nothing more."""
-    if card.kind == "draft":
-        return f"you · #{card.issue}" if card.issue else "you"
-    if not card.branch:
-        return f"#{card.issue}"
-    issue = f"  #{card.issue}" if card.issue else ""
-    room = MAX_LABEL - len(issue)
-    branch = card.branch if len(card.branch) <= room else card.branch[:room - 1] + "…"
-    return branch + issue
-
-
-def card_tip(card, hit=None):
-    """Hover tip lines as (style, text); the browser renders them as plain text."""
-    ref = " · ".join(x for x in (f"PR #{card.pr}" if card.pr else "", f"issue #{card.issue}" if card.issue else "",
-                                 f"claimed {card.since[:10]}" if card.since else "") if x)
-    lines = [("title", card.title), ("muted", f"{card.author} · {STATUS[card.kind]}")]
-    if card.branch:
-        lines.append(("file", card.branch))
-    if ref:
-        lines.append(("muted", ref))
-    if card.files:
-        lines.append(("head", f"Files ({len(card.files)})"))
-        lines += [("file", f) for f in card.files[:MAX_TIP_FILES]]
-        if len(card.files) > MAX_TIP_FILES:
-            lines.append(("muted", f"+{len(card.files) - MAX_TIP_FILES} more"))
-    elif card.kind == "unknown":
-        lines.append(("muted", "Nobody has listed the files yet"))
-    if hit:
-        lines.append(("warn", "⚠ " + hit_text(*hit, short=True)))
-    hint = "Click for details" + (" · double-click to open on GitHub" if card.url else "")
-    lines.append(("hint", hint))
-    return lines
-
-
 def hit_text(level, shared, short=False):
     """What a collision means, e.g. "edits the same files as you: a.py, b.py"."""
     if not shared:
         return "already works on the same issue as you"
     what = "edits the same files as you" if level == "direct" else "edits files that import yours"
     return f"{what}: " + ", ".join(PurePosixPath(f).name if short else f"`{f}`" for f in shared)
-
-
-def commit_tip(info):
-    if not info:
-        return []
-    return [("title", info["subject"]), ("muted", f"{info['short']} · {info['author']} · {info['when']}")]
-
-
-def elements(main_commits, all_cards, commits=None, mine=None, hits=None):
-    """Cytoscape elements (with positions) and the pixel height of the canvas.
-
-    `commits`: repo_scan.commit_info() for the commits shown, used for their hover tips.
-    `mine`: id of the card that is my intention; `hits`: collisions() against it. Without them
-    the board is neutral: no conflict colours, no arcs.
-    """
-    commits, hits = commits or {}, hits or {}
-    els = [{"data": {"id": "ref:base", "label": "main"}, "position": {"x": -40, "y": 0}, "classes": "ref"}]
-    x_of = {}
-    for i, sha in enumerate(main_commits):
-        x_of[sha] = i * STEP
-        els.append({"data": {"id": f"c:{sha}", "tip": commit_tip(commits.get(sha))},
-                    "position": {"x": i * STEP, "y": 0}, "classes": "commit main"})
-        if i:
-            els.append({"data": {"source": f"c:{main_commits[i - 1]}", "target": f"c:{sha}"}, "classes": "main"})
-    head_x = x_of[main_commits[-1]] if main_commits else 0
-    card_left = head_x + STEP * (MAX_DOTS + 2)   # cards' left edges line up here
-
-    # My intention on the top row, then the usual order.
-    ordered = sorted(all_cards, key=lambda c: (c.id != mine, LANE_ORDER.index(c.kind), x_of.get(c.fork, -1), c.id))
-    row_of = {c.id: row for row, c in enumerate(ordered, start=1)}
-    labels = {c.id: node_label(c) for c in ordered}
-    # One width for every card: right edges line up, so overlap arcs nest without crossing cards.
-    w = 7.5 * max((len(t) for t in labels.values()), default=10) + 40
-    for row, card in enumerate(ordered, start=1):
-        y = row * LANE
-        text = labels[card.id]
-        if card.id == mine:
-            focus = " mine"
-        elif card.id in hits:
-            focus = f" hit {hits[card.id][0]}"
-        else:
-            focus = " dim" if mine else ""
-        els.append({"data": {"id": card.id, "label": text, "w": w, "tip": card_tip(card, hits.get(card.id)),
-                             "url": card.url},
-                    "position": {"x": card_left + w / 2, "y": y},
-                    "classes": f"card {card.kind}{focus}"})
-        # The branch drops from the base commit it started from, then runs right along its row.
-        if not card.commits:          # not started yet: a dashed branch from the newest base commit
-            fork_sha = main_commits[-1] if main_commits else None
-        elif card.fork in x_of:
-            fork_sha = card.fork
-        else:                         # forked before the shown commits: hang it under the oldest one
-            fork_sha = main_commits[0] if main_commits else None
-        fork_id = f"c:{fork_sha}" if fork_sha else "ref:base"
-        fork_x = x_of.get(fork_sha, 0)
-        future = "" if card.commits else " future"
-
-        dots = [(f"{card.id}:{sha}", sha) for sha in card.commits[-MAX_DOTS:]]
-        hidden = len(card.commits) - len(dots)
-        if hidden:
-            dots.insert(0, (f"{card.id}:more", None))
-        previous = fork_id
-        for k, (dot, sha) in enumerate(dots):
-            more = sha is None
-            data = {"id": dot, "label": f"+{hidden}"} if more else {"id": dot, "tip": commit_tip(commits.get(sha))}
-            els.append({"data": data, "position": {"x": fork_x + STEP * (k + 1), "y": y},
-                        "classes": "more" if more else "commit"})
-            els.append({"data": {"source": previous, "target": dot}, "classes": "" if k else "fork"})
-            previous = dot
-        els.append({"data": {"source": previous, "target": card.id},
-                    "classes": "fork future" if not dots else "attach"})
-
-    # Collisions: an arc on the right from my card to each card it collides with; hover it to see
-    # the files. Arcs to rows further away bow out further, so they nest instead of crossing.
-    for other_id, (level, shared) in hits.items():
-        if mine not in row_of or other_id not in row_of:
-            continue
-        gap = abs(row_of[other_id] - row_of[mine])
-        what = "Imports your files" if level != "direct" else "Same files" if shared else "Same issue"
-        tip = [("title", what)] + [("file", f) for f in shared]
-        els.append({"data": {"id": f"overlap:{other_id}", "source": mine, "target": other_id,
-                             "bend": -2 * (24 + 14 * gap), "tip": tip},
-                    "classes": f"overlap {level}"})
-    height = (len(ordered) + 1) * LANE + 40
-    return els, max(MIN_HEIGHT, min(height, MAX_HEIGHT))

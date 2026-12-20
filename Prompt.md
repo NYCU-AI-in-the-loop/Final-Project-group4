@@ -509,3 +509,27 @@ Checked: 49 tests pass; headless AppTest in mock mode: submitting the form rende
 
 **Kept / changed:** _(author: fill in after reading every changed line)_
 **Checked:** 241 tests pass (6 new: git input is bytes and the local plan is named `PLAN.md` exactly; a save commits the sync in the same commit; the page syncs in memory only; opening a GitHub repository with a token writes nothing; no warning without a token; a claim saves the sync and its section with files). The UI tests and the bytes test fail on the old code. `ls-remote` with no credential helper still lists a public repository's branches. Not run on Windows.
+
+## 2026-12-20 — Timeline as the only view `refactor`
+
+**Who:** kiki0518 · **Tool / model:** Claude Code, Claude Opus 5.5 · branch `feat/timeline-only` · **Related:** DECISIONS.md 2026-12-20 (the Timeline is the only view)
+
+1. 「I want to check that is Timeline already combine all the function that Plan and Analyze have? if so, delete Plan/Analyze tab, and also the tab on header since there's only Timeline」→ AI compared the views and listed what only Plan/Analyze had: After, when each file can start, tasks for other people (several at once, custom branch), model choice, Also me, the git graph.
+2. 「這三個是我覺得比較需要留下來的，可以詳細解釋一下嗎？」(After, when to start, tasks for others) → AI explained each and proposed an order: Branch, then Owner and After in Save to plan, then "When you can start" as rule text, then move the model choice and Also me and delete the views.
+3. 「好，照這個順序開始」→ implemented in that order; planning_page, team_diagram, model_picker and the git-graph code removed.
+
+**Kept / changed:** _(author: fill in after reading every changed line)_
+**Checked:** 214 tests pass (new: Save to plan writes Branch and After; my task says when it can start and starts then; Claim saves After; a saved task's Branch starts it in the merge notification; model choice and Also me in their new places). Not checked: the page in a real browser.
+
+---
+
+## 2026-12-20 — Claim dialog laid out like A5 `ui`
+
+**Who:** kiki0518 · **Tool / model:** Claude Code, Claude Opus 5.5 · branch `feat/timeline-only` · **Related:** DECISIONS.md 2026-12-20 (the Claim dialog picks files from a folder tree)
+
+1. 「use A5 as ref to change the layout of claim issue. I hope there's tab/recommendation for the searching file part」→ AI rebuilt the dialog in two columns after `UI_ref/A5`, with a folder tree of checkboxes, suggested files (worth checking, importers, same folder) and a searchable Add a file box.
+2. 「use A5_1 as edit file list ref」→ the checklist became one function used by both dialogs; Edit file list got a Why popover per file, Reset to the original guess and Save N files; the old affected-files table was removed.
+3. 「the layout of claim issue didn't follow the UI_ref, check it and modify it」→ AI opened the dialog in headless Chrome and compared it with A5: the page CSS (`st.html(layout.CSS)` and `set_page_config`) had been deleted by mistake with the old table in step 2, so nothing was styled; restored, with a test. Then A5's header (small label, cyan #N), column divider, ruled checklist rows with a folder band, plain monospace paths, wrapping suggestions and a right-aligned footer.
+
+**Kept / changed:** _(author: fill in after reading every changed line)_
+**Checked:** 218 tests pass (4 new: grouping, suggestions, typed paths, and the Claim dialog: uncheck, add a suggestion and a searched file, folder box, only checked files posted; the Edit file list test now unchecks and searches files; the page CSS is on every page). Checked in headless Chrome against A5 and A5_1 (mock mode, real repository, nothing posted). Not checked: the look in a real browser next to A5.

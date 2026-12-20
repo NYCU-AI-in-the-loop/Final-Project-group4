@@ -13,7 +13,6 @@ def app(tmp_path, monkeypatch):
     from demo.make_demo_repo import build
     from impactmap import analyze, github
     # Imported before analyze is patched: it binds `analyze` at import and would keep the fake.
-    import impactmap.planning_page  # noqa: F401
     for key in ('IMPACTMAP_MOCK', 'AI_PROVIDER', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'GITHUB_TOKEN'):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setattr(dotenv, 'load_dotenv', lambda *a, **k: None)
@@ -42,6 +41,11 @@ def button(app, label):
 
 def html_text(app):
     return "".join(h.proto.body for h in app.get('html'))
+
+
+def test_the_page_styles_are_on_every_page(app):
+    from impactmap import layout
+    assert layout.CSS.strip() in [h.proto.body.strip() for h in app.get('html')]
 
 
 def test_add_task_draws_my_task_and_marks_who_edits_the_same_files(app):
@@ -86,8 +90,13 @@ def test_an_edited_file_list_is_compared_without_asking_the_ai_again(app):
     next(t for t in app.text_area if t.label == 'Describe the change').input('Gift notes').run()
     button(app, 'Analyze').click().run()
     button(app, 'Edit file list').click().run()
-    next(t for t in app.text_area if t.label == 'Files').input('shop/auth.py\nshop/search.py').run()
-    button(app, 'Save').click().run()
+    edit = 'edit:' + app.session_state['repo']
+    assert any(m.value == 'will be modified' for m in app.markdown)        # Why: how each file was picked
+    app.checkbox(key=f'{edit}:file:shop/cart.py').uncheck().run()
+    for path in ('shop/auth.py', 'shop/search.py'):                        # searched in Add a file
+        app.selectbox(key=f'{edit}:add').set_value(path).run()
+        button(app, 'Add file').click().run()
+    button(app, 'Save 2 files').click().run()
     assert not app.exception
     assert len(app.asked) == 1
     shown = html_text(app)
@@ -107,7 +116,7 @@ def test_merged_work_is_on_the_timeline_but_not_counted_as_in_progress(app):
 
 
 def test_a_teammate_starting_or_merging_a_planned_task_is_announced_on_the_timeline(app):
-    """The Plan view's toasts (impactmap/live.py) show on the timeline too, once per change."""
+    """Toasts (impactmap/live.py) show on the timeline, once per change."""
     from demo.act import act
     repo = app.session_state['repo']
     assert not app.toast                       # nothing is announced on the first look
@@ -159,7 +168,9 @@ def test_a_new_feature_saved_to_the_plan_shows_on_a_teammates_open_timeline(app,
     button(app, 'Save to plan').click().run()
     in_dialog = lambda: [b for b in app.button if b.label == 'Save to plan'][-1]   # after the summary bar's
     assert in_dialog().disabled                # no token, so no login: the owner must be typed
-    next(t for t in app.text_input if t.label == 'Your GitHub login').input('kiki').run()
+    after = next(m for m in app.multiselect if m.label == 'After')
+    assert after.value == ['T2']               # shop/cart.py waits for alice's T2 (in progress)
+    next(t for t in app.text_input if t.label == 'Owner (GitHub login)').input('kiki').run()
     in_dialog().click().run()
     assert not app.exception
     assert any('Saved T7 Gift notes' in s.value for s in app.success)
@@ -167,7 +178,8 @@ def test_a_new_feature_saved_to_the_plan_shows_on_a_teammates_open_timeline(app,
     assert 'T7 Gift notes' in chart_html(app)               # drawn as a planned task, also for me
     text = plan.read_text(repo, 'main')
     assert '## T7 — Gift notes\n**Owner:** kiki\n' in text and '**Files:** `shop/cart.py`' in text
-    assert '**End:**' not in text.split('## T7')[1]          # not dragged: no End yet
+    # The branch to start with, so the timeline sees T7 start and merge; and what it waits for.
+    assert '**Branch:** t7-gift-notes' in text and '**After:** T2' in text
 
     teammate.run()
     assert not teammate.exception
@@ -253,10 +265,103 @@ def test_a_claim_saves_the_sync_and_the_claimed_section_with_its_files(app, monk
     app.radio(key='task_issue').set_value(31).run()
     button(app, 'Next: predict files').click().run()
     button(app, 'Review & claim #31').click().run()
-    button(app, 'Post comment and assign me').click().run()
+    button(app, 'Post comment & claim #31').click().run()
     assert not app.exception and posted == [31]
     assert len(commits) == 1                               # one commit: the sync and the claim together
     message, text = commits[0]
     assert message.startswith('Sync PLAN.md: create impactmap/plan') and '#30' in message and '#31' in message
     section = text[text.index('## #31'):]
     assert '**Owner:** kiki' in section and 'shop/cart.py' in section     # its files, for the merge notification
+
+
+def test_my_task_says_when_it_can_start_and_starts_then(app):
+    """When I can start, under my task: shop/cart.py waits for alice's T2 (in progress)."""
+    button(app, 'Add Task').click().run()
+    next(t for t in app.text_area if t.label == 'Describe the change').input('Gift notes').run()
+    button(app, 'Analyze').click().run()
+    assert not app.exception
+    assert 'When you can start' in [h.value for h in app.subheader]
+    said = "\n".join(m.value for m in app.markdown)
+    assert "alice's T2" in said and 'feat/2-coupon-codes' in said
+
+
+def test_a_local_path_is_never_fetched(app):
+    assert 'plan_fetched_at' not in app.session_state and 'remote_heads' not in app.session_state
+
+
+def test_a_github_url_fetches_again_and_keeps_the_last_data_when_that_fails(app, monkeypatch):
+    from impactmap import github
+    shop, calls = app.session_state['repo'], []
+
+    def prepare(url):
+        calls.append(url)
+        if calls.count(url) > 2:
+            raise RuntimeError('offline')
+        return shop, [], []
+    monkeypatch.setattr(github, 'prepare', prepare)
+    monkeypatch.setattr(github, 'open_issues', lambda owner, name: [])
+    monkeypatch.setattr(github, 'issue_claims', lambda *a: ({}, []))
+    monkeypatch.setattr(github, 'remote_heads', lambda *a: 'same')
+    url = 'https://github.com/octo/shop'
+    app.session_state['repo'] = url
+    app.run()
+    assert not app.exception and calls.count(url) == 1
+    app.session_state['plan_fetched_at'] = 0          # 5 minutes have passed (no token)
+    app.run()
+    assert not app.exception and calls.count(url) == 2
+    fetched_at = app.session_state['repo_last'][3]
+    app.session_state['plan_fetched_at'] = 0          # and again, but now GitHub cannot be reached
+    app.run()
+    assert not app.exception and calls.count(url) == 3
+    assert any(f'Could not fetch from GitHub again (offline); showing what was fetched at {fetched_at:%H:%M}'
+               in w.value for w in app.warning)
+    assert 'T1 Order history page' in chart_html(app)  # the last data is still drawn
+    app.run()
+    assert calls.count(url) == 3                       # not tried again on every rerun
+
+
+def test_claim_dialog_lists_files_by_folder_suggests_more_and_posts_only_the_checked_ones(app, monkeypatch):
+    """A5: uncheck a file, add a suggested one and a searched one; the comment lists exactly those."""
+    from impactmap import github
+    shop, posted = app.session_state['repo'], []
+    monkeypatch.setenv('GITHUB_TOKEN', 'test-claim-token')     # its own cache entry for the login
+    monkeypatch.setenv('IMPACTMAP_PLAN_WRITE', '0')
+    monkeypatch.setattr(github, 'current_login', lambda: 'kiki')
+    monkeypatch.setattr(github, 'prepare', lambda url: (shop, [], []))
+    issue = {'number': 30, 'title': 'Show the cart total', 'login': 'bob', 'assignees': [], 'comments': 0,
+             'url': 'https://github.com/octo/shop/issues/30', 'body': '', 'labels': [], 'created_at': '', 'due': ''}
+    monkeypatch.setattr(github, 'open_issues', lambda owner, name: [issue])
+    monkeypatch.setattr(github, 'issue_claims', lambda *a: ({}, []))
+    monkeypatch.setattr(github, 'remote_heads', lambda *a: 'same')
+    monkeypatch.setattr(github, 'save_claim', lambda owner, name, n, body, comment_id=0, login='':
+                        posted.append((n, body, login)) or ('https://github.com/octo/shop/issues/30#c1', []))
+    app.session_state['repo'] = 'https://github.com/octo/shop'
+    app.run()
+    button(app, 'Add Task').click().run()
+    app.segmented_control(key='task_kind').set_value('Claim an issue').run()
+    app.radio(key='task_issue').set_value(30).run()
+    button(app, 'Next: predict files').click().run()
+    button(app, 'Review & claim #30').click().run()
+    assert not app.exception
+    assert '>#30</a> Show the cart total' in html_text(app)
+    assert any(m.value == "**Files you'll touch** 1 of 1 selected" for m in app.markdown)
+    assert any('`shop/`' == c.label for c in app.checkbox)                 # the folder row
+    suggested = app.get('button_group')[0]
+    # Files that import shop/cart.py come first, then files beside it; never one already listed.
+    # Shown by file name (the full path when two share a name).
+    assert suggested.options[:2] == ['web.py', 'test_cart.py'] and 'auth.py' in suggested.options
+    assert 'cart.py' not in suggested.options and len(suggested.options) <= 6
+    first = 'shop/web.py'
+    suggested.set_value(first).run()                                        # click a suggestion: added, checked
+    assert any(m.value == "**Files you'll touch** 2 of 2 selected" for m in app.markdown)
+    app.selectbox(key='claim:https://github.com/octo/shop:30:add').set_value('README.md').run()
+    button(app, 'Add file').click().run()
+    app.checkbox(key='claim:https://github.com/octo/shop:30:file:shop/cart.py').uncheck().run()
+    assert any(m.value == "**Files you'll touch** 2 of 3 selected" for m in app.markdown)
+    app.checkbox(key=f'claim:https://github.com/octo/shop:30:folder:shop/').check().run()   # the folder checks all
+    app.checkbox(key='claim:https://github.com/octo/shop:30:file:shop/cart.py').uncheck().run()
+    button(app, 'Post comment & claim #30').click().run()
+    assert not app.exception and len(posted) == 1
+    n, body, login = posted[0]
+    assert n == 30 and login == 'kiki'
+    assert '`README.md`' in body and f'`{first}`' in body and 'shop/cart.py' not in body

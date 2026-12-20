@@ -3,7 +3,7 @@
     python demo/act.py start T5     # creates T5's branch with a commit: T5 is in progress
     python demo/act.py merge T2     # merges T2's branch like a pull request: T2 is done
 
-Windows on the Plan view update by themselves within a few seconds.
+Windows on the Timeline update by themselves within a few seconds.
 """
 import sys
 from datetime import date

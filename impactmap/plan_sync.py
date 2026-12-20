@@ -189,8 +189,22 @@ def set_dates(text, number, title, owner, start, end):
     return _join(head, sections), [f"dates of #{number}: {start:%m/%d}–{end:%m/%d}"] if changed else []
 
 
+def set_after(text, number, title, owner, after, today):
+    """(PLAN.md text with issue `number`'s After set to `after`, [what changed]): from Claim. Adds the
+    section (starting `today`, no End) when the issue has none yet."""
+    head, sections = _split(text if text is not None else plan.NEW_PLAN)
+    s = _find(sections, number)
+    added = s is None
+    if added:
+        s = _append(sections, Task(f"#{number}", _title(title), owner, today, today, end_set=False))
+    changed = _set(s, "After", ", ".join(after) if after else None)
+    changes = ([f"add #{number}"] if added else []) + ([f"after of #{number}: {', '.join(after) or 'none'}"]
+                                                         if changed else [])
+    return _join(head, sections), changes
+
+
 def add_tasks(text, tasks):
-    """(PLAN.md text with `tasks` added, [what changed]): the Plan view's new tasks."""
+    """(PLAN.md text with `tasks` added, [what changed]): new tasks (Save to plan)."""
     new, saved = plan.with_tasks(text, tasks)
     return new, [f"add {t.id}" for t in saved]
 

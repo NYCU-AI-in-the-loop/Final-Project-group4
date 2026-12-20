@@ -31,26 +31,35 @@ header[data-testid="stHeader"] { display: none; }
 [data-testid="stMainBlockContainer"] { padding-top: 6rem; }
 .st-key-im_header { position: fixed; top: 0; left: 0; right: 0; z-index: 999990; min-height: 64px;
   padding: 0 2rem; justify-content: center; background: #0e121a; border-bottom: 1px solid #1f2532; }
-/* The name takes only the room it needs, so the tabs sit just to its right. */
+/* The name takes only the room it needs. */
 .st-key-im_header [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:first-child {
   flex: 0 0 auto; width: auto; min-width: 0; margin-right: 2.5rem; }
-/* The views in the top bar are tabs, as in UI_ref A2: no box, the open one in the accent color and
-   underlined along the bottom edge of the bar. Each tab is as tall as the bar, so its text is centered. */
-.st-key-im_header [role="radiogroup"] { gap: 8px; border: 0; background: transparent; }
-.st-key-im_header [role="radiogroup"] button { height: 64px; padding: 0 12px; border: 0; border-radius: 0;
-  background: transparent; color: #9aa4b2; box-shadow: none; }
-.st-key-im_header [role="radiogroup"] button:hover { color: #e6edf3; background: transparent; }
-.st-key-im_header [role="radiogroup"] button[aria-checked="true"],
-.st-key-im_header [role="radiogroup"] button[aria-checked="true"]:hover { color: #67d4f5;
-  background: transparent; box-shadow: inset 0 -2px 0 #67d4f5; }
-.st-key-im_header [role="radiogroup"] button p { font-size: 17px; font-weight: 600; display: flex;
-  align-items: center; gap: 8px; }
-/* An icon before each tab, in the order Timeline, Plan, Analyze, from Streamlit's own icon font. */
-.st-key-im_header [role="radiogroup"] button p::before { font: 400 21px "Material Symbols Rounded";
-  -webkit-font-feature-settings: "liga"; font-feature-settings: "liga"; }
-.st-key-im_header [role="radiogroup"] button:nth-child(1) p::before { content: "view_timeline"; }
-.st-key-im_header [role="radiogroup"] button:nth-child(2) p::before { content: "calendar_month"; }
-.st-key-im_header [role="radiogroup"] button:nth-child(3) p::before { content: "manage_search"; }
+/* The Claim dialog (UI_ref A5). Its own title becomes a small label above the issue's title. */
+[role="dialog"]:has(.st-key-im_claim_head) > h2 p { font-size: 13px; font-weight: 600; letter-spacing: 0.06em;
+  text-transform: uppercase; color: #9aa4b2; }
+[role="dialog"]:has(.st-key-im_claim_head) > h2 { padding-bottom: 0; }
+.st-key-im_claim_head { margin-top: -14px; padding-bottom: 18px; border-bottom: 1px solid #262d3a; }
+.im-claim-title { font-size: 22px; font-weight: 700; line-height: 1.35; color: #e6edf3; }
+.im-claim-title a { color: #67d4f5; text-decoration: none; }
+.st-key-im_claim_body { padding-top: 6px; }
+.st-key-im_claim_body > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"]
+  > [data-testid="stColumn"]:last-child {
+  border-left: 1px solid #262d3a; padding-left: 28px; }
+.st-key-im_claim_foot, .st-key-im_edit_foot { padding-top: 18px; border-top: 1px solid #262d3a; gap: 12px; }
+.st-key-im_claim_foot button, .st-key-im_edit_foot button { height: 44px; padding: 0 20px; }
+/* The comment preview: paths in plain monospace, as on GitHub, not Streamlit's green code. */
+.st-key-claim_preview code { color: #e6edf3; background: transparent; padding: 0; }
+/* Suggested files wrap onto more lines instead of scrolling sideways out of sight. */
+[role="dialog"] [role="radiogroup"][aria-label^="Suggested"] { flex-wrap: wrap; overflow: visible; }
+/* A file checklist (Claim, Edit file list): ruled rows, folders on a band, files indented under them. */
+[class*="st-key-im_checklist_"] { padding: 0 !important; }
+[class*="st-key-im_ckfolder_"], [class*="st-key-im_ckrow_"] { min-height: 44px; padding: 0 14px;
+  border-bottom: 1px solid #1f2633; }
+[class*="st-key-im_ckfolder_"] { background: #161c26; }
+[class*="st-key-im_ckrow_in_"] { padding-left: 44px; }
+[class*="st-key-im_checklist_"] label code, [class*="st-key-im_ckfolder_"] label code { color: #e6edf3;
+  background: transparent; padding: 0; font-size: 14px; }
+[class*="st-key-im_ckfolder_"] label code { font-weight: 600; }
 /* The two kinds of task in Add Task (UI_ref A3): the chosen one filled with the accent color. */
 .st-key-task_kind [role="radiogroup"] { width: 100%; padding: 4px; gap: 4px; border: 1px solid #262d3a;
   border-radius: 10px; background: #0e121a; }
@@ -111,7 +120,7 @@ header[data-testid="stHeader"] { display: none; }
 .im-pill.im-same { background: #4a1d22; color: #fca5a5; }
 .im-pill.im-near { background: #4a3d0c; color: #fde047; }
 .im-source { margin-top: 4px; color: #7d8696; font-size: 12.5px; }
-/* "What to do next" (impactmap/next_steps.py), under the summary band and under Analyze. Made to be
+/* "What to do next" (impactmap/next_steps.py), under the summary band. Made to be
    read: one verdict line, then numbered sentences with room between them. Color is used for the
    verdict only (red = talk to someone first, cyan = you can start, grey = no files yet); people and
    status sit in a muted line under each sentence instead of inside it. */

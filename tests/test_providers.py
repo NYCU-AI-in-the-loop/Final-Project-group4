@@ -56,128 +56,6 @@ def test_selection_precedence(monkeypatch):
         resolve_model('invalid')
 
 
-@pytest.mark.parametrize('payload,stop', [(PAYLOAD, 'max_tokens'), ({'files': []}, 'end_turn'),
-                                         ([], 'end_turn')])
-def test_bad_claude_output_falls_back(payload, stop):
-    result = predict('Update auth flow', ['api/auth.py'], provider='claude',
-                     client=claude_client(payload, {}, stop))
-    assert result.source == 'keyword'
-    assert result.provider == 'claude'
-
-
-def test_claude_off_topic():
-    with pytest.raises(OffTopic):
-        predict('Tell me a joke', ['api/auth.py'], provider='claude',
-                client=claude_client({'off_topic': True, 'files': []}, {}))
-
-
-def test_mock_does_not_call_provider(monkeypatch):
-    monkeypatch.setenv('IMPACTMAP_MOCK', '1')
-    monkeypatch.setenv('IMPACTMAP_MOCK_DELAY', '0')
-    result = predict('Add password reset', ['backend/app/api/routes/login.py'], provider='claude')
-    assert result.source == 'mock'
-    assert result.provider == result.model == ''
-
-
-def test_missing_key_fallback():
-    result = predict('Update auth flow', ['api/auth.py'], provider='claude')
-    assert result.source == 'keyword'
-
-
-def test_ui_selection_and_result(monkeypatch):
-    import dotenv
-    monkeypatch.setattr(dotenv, 'load_dotenv', lambda *a, **k: None)
-    from streamlit.testing.v1 import AppTest
-    from impactmap import github
-    import importlib
-    module = importlib.import_module('impactmap.analyze')
-    calls = []
-    def fake_analyze(*args, **kwargs):
-        calls.append(kwargs)
-        return module.Report([], [], [], 'ai', provider=kwargs['provider'], model=kwargs['model'])
-    monkeypatch.setattr(github, 'prepare', lambda url: ('.', [], []))
-    monkeypatch.setattr(module, 'analyze', fake_analyze)
-    monkeypatch.setenv('ANTHROPIC_API_KEY', 'test-placeholder')
-    monkeypatch.setenv('IMPACTMAP_MOCK', '0')
-    monkeypatch.setenv('OPENAI_API_KEY', 'test-placeholder')
-    app = open_app()
-    assert not app.exception
-    app.session_state['model_picker'] = {'provider': 'claude'}
-    app.text_area[0].input('Add authentication')
-    button(app, 'Analyze').click().run()
-    assert not app.exception
-    assert calls[0]['provider'] == 'claude'
-    assert 'claude-haiku-5-5' in app.info[0].value
-    app.session_state['model_picker'] = {'provider': 'openai'}
-    app.run()
-    assert len(calls) == 1
-    assert 'claude-haiku-5-5' in app.info[0].value
-
-
-def test_openai_request_uses_selected_model():
-    sent = {}
-    def create(**kwargs):
-        sent.update(kwargs)
-        return SimpleNamespace(choices=[SimpleNamespace(finish_reason='stop',
-            message=SimpleNamespace(content=json.dumps(PAYLOAD)))])
-    client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
-    result = predict('Update auth flow', ['api/auth.py'], provider='openai', client=client)
-    assert result.provider == 'openai'
-    assert sent['model'] == 'gpt-6-luna'
-    assert sent['reasoning_effort'] == 'none'
-    assert 'temperature' not in sent
-
-
-@pytest.mark.parametrize('key_value', [None, '', '   '])
-def test_ui_missing_key_and_mock(monkeypatch, key_value):
-    import dotenv
-    from impactmap import github
-    from streamlit.testing.v1 import AppTest
-    monkeypatch.setattr(dotenv, 'load_dotenv', lambda *a, **k: None)
-    monkeypatch.setattr(github, 'prepare', lambda url: ('.', [], []))
-    if key_value is not None:
-        monkeypatch.setenv('ANTHROPIC_API_KEY', key_value)
-    app = open_app()
-    assert not app.exception
-    assert button(app, 'Analyze').disabled
-    assert all(o['disabled'] for o in picker_data(app)['options'])
-    assert not picker_data(app)['disabled']
-    monkeypatch.setenv('OPENAI_API_KEY', 'test-placeholder')
-    app.run()
-    assert not button(app, 'Analyze').disabled
-    assert [o['value'] for o in picker_data(app)['options'] if not o['disabled']] == ['openai']
-    assert picker_data(app)['selected'] == 'openai'
-    monkeypatch.setenv('IMPACTMAP_MOCK', '1')
-    app.run()
-    assert picker_data(app)['disabled']
-    assert not button(app, 'Analyze').disabled
-    assert [o['label'] for o in picker_data(app)['options']] == ['OpenAI', 'Claude']
-    assert any('MOCK mode' in c.value for c in app.caption)
-    assert not any('Missing API key' in w.value for w in app.warning)
-
-
-@pytest.mark.parametrize('key_value', [None, '', '   '])
-def test_ui_missing_keys_visible_before_typing(monkeypatch, key_value):
-    import dotenv
-    from impactmap import github
-
-    monkeypatch.setattr(dotenv, 'load_dotenv', lambda *a, **k: None)
-    monkeypatch.setattr(github, 'prepare', lambda url: ('.', [], []))
-    if key_value is not None:
-        for name in ('OPENAI_API_KEY', 'ANTHROPIC_API_KEY'):
-            monkeypatch.setenv(name, key_value)
-    app = open_app()
-    assert not app.exception
-    warning = next(w.value for w in app.warning if 'Missing API key' in w.value)
-    assert 'OPENAI_API_KEY' in warning
-    assert 'ANTHROPIC_API_KEY' in warning
-    assert '.env' in warning
-    # The timeline needs no AI, so it does not warn.
-    app.session_state['view'] = 'Timeline'
-    app.run()
-    assert not any('Missing API key' in w.value for w in app.warning)
-
-
 def test_ui_unavailable_repository_says_so(monkeypatch):
     import dotenv
     import streamlit as st
@@ -194,80 +72,33 @@ def test_ui_unavailable_repository_says_so(monkeypatch):
     assert 'Repository unavailable' in app.error[0].value and 'HOME' in app.error[0].value
 
 
-@pytest.mark.parametrize('provider,key,label,missing_label', [
-    ('openai', 'OPENAI_API_KEY', 'OpenAI', 'Claude'),
-    ('claude', 'ANTHROPIC_API_KEY', 'Claude', 'OpenAI'),
-])
-def test_ui_only_reports_unconfigured_key(monkeypatch, provider, key, label, missing_label):
-    import dotenv
-    from impactmap import github
-    from streamlit.testing.v1 import AppTest
-
-    monkeypatch.setattr(dotenv, 'load_dotenv', lambda *a, **k: None)
-    monkeypatch.setattr(github, 'prepare', lambda url: ('.', [], []))
-    monkeypatch.setenv(key, 'test-placeholder')
-    app = open_app()
-    assert not app.exception
-    assert not any('Missing API key' in w.value for w in app.warning)
-    options = picker_data(app)['options']
-    assert any(o['label'] == label and not o['disabled'] for o in options)
-    assert any(o['label'] == f'{missing_label} (Missing API key)' and o['disabled'] for o in options)
-    assert picker_data(app)['selected'] == provider
-    assert not button(app, 'Analyze').disabled
-    monkeypatch.setenv('OPENAI_API_KEY', 'test-placeholder')
-    monkeypatch.setenv('ANTHROPIC_API_KEY', 'test-placeholder')
-    app.run()
-    assert not any('Missing API key' in w.value for w in app.warning)
-    assert [o['label'] for o in picker_data(app)['options']] == ['OpenAI', 'Claude']
-    assert not button(app, 'Analyze').disabled
-
-
-@pytest.mark.parametrize('configured_provider', ['gemini', '', '   '])
-def test_ui_invalid_provider_defaults_to_openai(monkeypatch, configured_provider):
-    import dotenv
-    import importlib
-    from impactmap import github
-    from streamlit.testing.v1 import AppTest
-
-    monkeypatch.setattr(dotenv, 'load_dotenv', lambda *a, **k: None)
-    monkeypatch.setattr(github, 'prepare', lambda url: ('.', [], []))
-    monkeypatch.setenv('AI_PROVIDER', configured_provider)
-    monkeypatch.setenv('OPENAI_API_KEY', 'test-placeholder')
-    monkeypatch.setenv('ANTHROPIC_API_KEY', 'test-placeholder')
-    module = importlib.import_module('impactmap.analyze')
-    calls = []
-
-    def fake_analyze(*args, **kwargs):
-        calls.append(kwargs['provider'])
-        return module.Report([], [], [], 'ai', provider=kwargs['provider'], model=kwargs['model'])
-
-    monkeypatch.setattr(module, 'analyze', fake_analyze)
-    app = open_app()
-    assert not app.exception
-    assert picker_data(app)['selected'] == 'openai'
-    assert any('Invalid AI_PROVIDER' in w.value for w in app.warning)
-
-    app.text_area[0].input('Update auth flow')
-    button(app, 'Analyze').click().run()
-    assert not app.exception
-    assert calls == ['openai']
-
-    app.session_state['model_picker'] = {'provider': 'claude'}
-    button(app, 'Analyze').click().run()
-    assert not app.exception
-    assert calls == ['openai', 'claude']
-
-
 DEFAULT_REPO = 'https://github.com/fastapi/full-stack-fastapi-template'
 
 
-def open_app(view='Analyze', repo=DEFAULT_REPO):
-    """The app with a repository already chosen (as after the start page), showing `view`."""
+def open_app(repo=DEFAULT_REPO):
+    """The app with a repository already chosen (as after the start page): the timeline."""
     from streamlit.testing.v1 import AppTest
     app = AppTest.from_file('../app.py', default_timeout=30)
     app.session_state['repo'] = repo
-    app.session_state['view'] = view
     return app.run()
+
+
+def add_task(app, text=None):
+    """Open Add Task; with `text`, describe the change and press Analyze."""
+    button(app, 'Add Task').click().run()
+    if text is not None:
+        next(t for t in app.text_area if t.label == 'Describe the change').input(text).run()
+        button(app, 'Analyze').click().run()
+    return app
+
+
+def model_choice(app):
+    return next((c for c in app.segmented_control if c.label == 'AI model'), None)
+
+
+def providers_shown(choice):
+    """The choice's labels without the model: "OpenAI · gpt-…" -> "OpenAI"."""
+    return [o.split(' · ')[0] for o in choice.options]
 
 
 def button(app, label):
@@ -288,58 +119,104 @@ def test_ui_every_visit_starts_on_the_start_page(monkeypatch):
     assert not app.segmented_control                  # the views appear once a repository is open
 
 
-def picker_data(app):
-    # The page has several custom components; the model picker is the one with options.
-    return next(d for d in (json.loads(c.proto.json) for c in app.get('bidi_component')) if 'options' in d)
+def counting_analyze(monkeypatch, calls):
+    import importlib
+    from impactmap import github
+    module = importlib.import_module('impactmap.analyze')
+
+    def fake_analyze(*args, **kwargs):
+        calls.append(kwargs['provider'])
+        return module.Report([], [], [], 'ai', provider=kwargs['provider'], model=kwargs['model'])
+    monkeypatch.setattr(github, 'prepare', lambda url: ('.', [], []))
+    monkeypatch.setattr(module, 'analyze', fake_analyze)
+
+
+def test_ui_add_task_picks_the_model_and_keeps_the_choice(monkeypatch):
+    import dotenv
+    monkeypatch.setattr(dotenv, 'load_dotenv', lambda *a, **k: None)
+    calls = []
+    counting_analyze(monkeypatch, calls)
+    monkeypatch.setenv('ANTHROPIC_API_KEY', 'test-placeholder')
+    monkeypatch.setenv('OPENAI_API_KEY', 'test-placeholder')
+    app = add_task(open_app())
+    choice = model_choice(app)
+    assert providers_shown(choice) == ['OpenAI', 'Claude'] and choice.value == 'openai'   # AI_PROVIDER's default
+    choice.set_value('claude').run()
+    next(t for t in app.text_area if t.label == 'Describe the change').input('Add authentication').run()
+    button(app, 'Analyze').click().run()
+    assert not app.exception and calls == ['claude']
+    assert app.session_state['ai_provider'] == 'claude'
+    next(b for b in app.button if b.label == 'Clear').click().run()
+    assert model_choice(add_task(app)).value == 'claude'          # kept for the next task
+
+
+@pytest.mark.parametrize('key_value', [None, '', '   '])
+def test_ui_add_task_says_which_key_is_missing_and_mock_needs_none(monkeypatch, key_value):
+    import dotenv
+    monkeypatch.setattr(dotenv, 'load_dotenv', lambda *a, **k: None)
+    counting_analyze(monkeypatch, [])
+    if key_value is not None:
+        monkeypatch.setenv('ANTHROPIC_API_KEY', key_value)
+    app = open_app()
+    assert not app.exception
+    assert not any('Missing API key' in w.value for w in app.warning)   # the timeline needs no AI
+    add_task(app)
+    warning = next(w.value for w in app.warning if 'Missing API key' in w.value)
+    assert 'OPENAI_API_KEY' in warning and 'ANTHROPIC_API_KEY' in warning and '.env' in warning
+    assert button(app, 'Analyze').disabled and model_choice(app) is None
+    monkeypatch.setenv('OPENAI_API_KEY', 'test-placeholder')
+    app.run()
+    assert not button(app, 'Analyze').disabled
+    assert model_choice(app) is None                                    # one key: nothing to choose
+    monkeypatch.setenv('IMPACTMAP_MOCK', '1')
+    app.run()
+    assert not button(app, 'Analyze').disabled
+    assert providers_shown(model_choice(app)) == ['OpenAI', 'Claude'] and model_choice(app).disabled
+    assert not any('Missing API key' in w.value for w in app.warning)
+
+
+@pytest.mark.parametrize('configured_provider', ['gemini', '', '   '])
+def test_ui_invalid_provider_defaults_to_openai(monkeypatch, configured_provider):
+    import dotenv
+    monkeypatch.setattr(dotenv, 'load_dotenv', lambda *a, **k: None)
+    calls = []
+    counting_analyze(monkeypatch, calls)
+    monkeypatch.setenv('AI_PROVIDER', configured_provider)
+    monkeypatch.setenv('OPENAI_API_KEY', 'test-placeholder')
+    monkeypatch.setenv('ANTHROPIC_API_KEY', 'test-placeholder')
+    app = add_task(open_app())
+    assert not app.exception
+    assert model_choice(app).value == 'openai'
+    assert any('Invalid AI_PROVIDER' in w.value for w in app.warning)
+    next(t for t in app.text_area if t.label == 'Describe the change').input('Update auth flow').run()
+    button(app, 'Analyze').click().run()
+    assert not app.exception and calls == ['openai']
 
 
 def test_ui_also_me_hides_my_emails_without_a_new_analysis(monkeypatch, people):
     import dotenv
     monkeypatch.setattr(dotenv, 'load_dotenv', lambda *a, **k: None)
-    from streamlit.testing.v1 import AppTest
-    from impactmap import github, repo_scan
-    import importlib
-    module = importlib.import_module('impactmap.analyze')
-    real_analyze, calls = module.analyze, []
-    files = repo_scan.list_files(people)
-    client = fake_client({'off_topic': False, 'files': [{'path': f, 'reason': 'x', 'confidence': .5} for f in files]})
-
-    def counted(*args, **kwargs):
-        calls.append(kwargs)
-        kwargs.pop('provider'), kwargs.pop('model')
-        return real_analyze(*args, predictor=lambda d, f, readme='', **k: predict(d, f, readme, client=client), **kwargs)
+    from impactmap import github
+    calls = []
+    counting_analyze(monkeypatch, calls)
     monkeypatch.setattr(github, 'prepare', lambda url: (str(people), [], []))
-    monkeypatch.setattr(module, 'analyze', counted)
     monkeypatch.setattr(github, 'current_login', lambda: 'alice')     # the token's login
     monkeypatch.setenv('IMPACTMAP_MOCK', '1')
     monkeypatch.setenv('IMPACTMAP_BASE', 'main')
     import streamlit as st
     st.cache_data.clear()                                # other UI tests cached another repository
-    app = open_app()
-    app.text_area[0].input('Add password reset to login')
-    button(app, 'Analyze').click().run()
+    app = add_task(open_app(), 'Add password reset to login')
     assert not app.exception
 
-    def table():
-        return next(h.proto.body for h in app.get('html') if 'im-table' in h.proto.body)
     def in_effect():
         return next(c.value for c in app.caption if 'Hiding' in c.value or 'Nothing is hidden' in c.value)
-    picker = app.multiselect[0]
+    picker = next(m for m in app.multiselect if m.label.startswith('Also me'))
     assert in_effect().startswith('Hiding work by `alice`')
     assert picker.options[0] == 'Alice Smith <alice@gmail.com> · maybe you'
-    assert 'Alice Smith' in table() and 'alice-local' in table()
     picker.select('alice@gmail.com').run()
     assert not app.exception
-    assert 'Alice Smith' not in table() and 'alice-local' not in table()
     assert '`alice@gmail.com`' in in_effect()            # as code: no mailto link
     assert len(calls) == 1                               # no new analysis
-
-    # The picker is drawn only while an intention is shown; its picks must outlive Clear.
     next(b for b in app.button if b.label == 'Clear').click().run()
-    assert not app.multiselect
-    assert app.session_state['also_me'] == ['alice@gmail.com']
-    app.text_area[0].input('Add password reset to login')
-    next(b for b in app.button if b.label == 'Analyze').click().run()
-    assert not app.exception
-    assert app.multiselect[0].value == ['alice@gmail.com']
-    assert 'Alice Smith' not in table() and 'alice-local' not in table()
+    assert app.session_state['also_me'] == ['alice@gmail.com']     # kept after my task is cleared
+

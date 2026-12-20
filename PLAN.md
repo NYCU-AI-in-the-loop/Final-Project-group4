@@ -1,7 +1,7 @@
 # Plan
 
-The code tasks in this repository, from the CP3 work split. The Plan view of Impact Map draws its
-timeline from this file on the base branch; status (in progress, done) comes from git, so it is
+The code tasks in this repository, from the CP3 work split. The Timeline of Impact Map reads its
+tasks from this file on the base branch; status (in progress, done) comes from git, so it is
 never written here. Only tasks that change this repository's code belong here: the poster and the
 demo project are tracked elsewhere.
 

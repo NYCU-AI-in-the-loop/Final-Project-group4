@@ -25,7 +25,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 
 from impactmap.github import CLOSES_RE, issue_in_branch_name
-from impactmap.repo_scan import git
+from impactmap.repo_scan import git, in_flight_branches
 
 PLAN_FILE = "PLAN.md"
 PLAN_BRANCH = "impactmap/plan"     # holds only PLAN_FILE; every change to the plan is a commit there
@@ -324,6 +324,12 @@ def history(repo, base, tasks, prs=()):
         if ref:
             tracks[t.id] = Track(_days(git(repo, "log", "--format=%cs", f"{base}..{ref}")))
     return tracks
+
+
+def in_flight(repo, base):
+    """[(Branch, days of its commits)] for unmerged branches: what match_branches() takes."""
+    return [(b, [date.fromisoformat(d) for d in git(repo, "log", "--format=%cs", f"{base}..{b.name}").split()])
+            for b in in_flight_branches(repo, base)]
 
 
 def match_branches(tasks, status, in_flight, prs=()):

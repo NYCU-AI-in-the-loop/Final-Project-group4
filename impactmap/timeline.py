@@ -9,7 +9,7 @@ A plain Gantt chart, no git graph: one bar per open PR, branch, claimed or assig
   has no known end, so the bar is OPEN_DAYS long, and runs at least to today (it is not merged yet,
   so it must not look finished). An End that has passed is said in the subtitle.
 
-Tasks in PLAN.md that no branch, PR or issue card shows yet (added on the Plan view, or a claim
+Tasks in PLAN.md that no branch, PR or issue card shows yet (saved with Save to plan, or a claim
 another person just saved) are drawn too (plan_bars()), so everyone sees a new task.
 
 bars() decides the dates and rows; html() draws them (timeline_board shows them, so a card can be

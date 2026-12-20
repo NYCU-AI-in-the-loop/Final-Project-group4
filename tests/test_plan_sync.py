@@ -297,3 +297,13 @@ def test_the_page_syncs_in_memory_only(monkeypatch, repo):
     hub = FakeGitHub(monkeypatch)
     result = plan_sync.sync_github(repo, "main", ("o", "r"), [issue(9, "New", ["cat"])], {}, TODAY, write=False)
     assert hub.commits == [] and not result.warnings and "#9" in [t.id for t in result.tasks]
+
+
+def test_claim_saves_after_and_adds_the_section_when_missing():
+    text, changes = plan_sync.set_after(PLAN, 7, "Old title", "bob", ["T1"], TODAY)
+    assert changes == ["after of #7: T1"] and "**After:** T1" in section(text, "## #7")
+    again, changes = plan_sync.set_after(text, 7, "Old title", "bob", ["T1"], TODAY)
+    assert (again, changes) == (text, [])                          # nothing new: nothing to commit
+    text, changes = plan_sync.set_after(PLAN, 12, "New", "cat", ["T1"], TODAY)
+    assert changes == ["add #12", "after of #12: T1"]
+    assert {t.id: t for t in plan.parse(text)[0]}["#12"].after == ["T1"]
