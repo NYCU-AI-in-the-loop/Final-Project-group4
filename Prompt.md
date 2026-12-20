@@ -404,3 +404,52 @@ Checked: 49 tests pass; headless AppTest in mock mode: submitting the form rende
 3. 「隊友有找到問題，說明問題並做出修正」(kiki0518's review) → README's `.env` example lists the flag and says when to set it.
 
 **Checked:** 197 tests pass (1 new; it fails without the fix). On the page, `repos/RightWay1212__tools-ai-text-to-chart` opened the timeline before the fix and shows an error after.
+
+---
+
+## 2026-12-20 — PLAN.md on its own branch, dates from GitHub issues, dragging my task's days `feature`
+
+**Who:** kiki0518 · **Tool / model:** Claude Code, Claude Opus 5.5 · branch `feat/plan-branch-sync` · **Related:** DECISIONS.md 2026-12-20
+
+1. 「/grill-me add new feature: when rendering Timeline, it could get the target time & start time from GitHub issue; if the issue has been closed, use the closed date as the end; if not, use the target time; the default end time is 3 or 4 days after open. Make the new task able to edit open/close date by dragging the left and right.」→ AI asked 9 questions (where a target date can live on GitHub, which end wins, who may drag what); all its recommendations accepted.
+2. 「Each time we run the timeline, check that PLAN.md has all the GitHub issue changes. PLAN.md exists on one branch of the user's repo (only this file on it) and is committed whenever it changes.」→ 15 more questions: the plan branch replaces the claim comment as the place for dates; sync rules, write path, failure handling.
+3. 「start building; also if user A adds a new task, user B watching the same timeline should also update.」→ planned tasks are drawn on the timeline, and pages poll the plan branch.
+
+**Kept / changed:** the rules (GitHub decides facts, people decide dates; only my own task can be dragged; dates saved on Claim) are decisions from the Q&A. The AI added drawing plan tasks nobody started, so that a teammate's new task is visible at all, and marking them when they plan my files.
+**Checked:** 212 tests pass (15 new: sync rules, a commit that loses to a teammate's and is redone, nothing written without permission, a local plan branch that leaves the checkout alone, dates and handles on the timeline). Not covered yet: dragging in a real browser and committing to a real GitHub repository.
+
+---
+
+## 2026-12-20 — Save a new feature to the plan `feature`
+
+**Who:** kiki0518 · **Tool / model:** Claude Code, Claude Opus 5.5 · branch `feat/plan-branch-sync` · **Related:** DECISIONS.md 2026-12-20 (A new feature can be saved to the plan)
+
+1. 「整理一下我還需要做什麼」(sync: A adds a task, B's timeline draws it at once) → AI found that only Claim wrote to PLAN.md; a New feature stayed in A's session. It offered (a) write it to PLAN.md, or (b) open an issue and claim it.
+2. 「這邊先幫我實作完成」→ AI picked (a) (`plan_sync.add_tasks` already existed, nothing posted on GitHub): a **Save to plan** button and dialog on the timeline.
+
+**Kept / changed:** the AI found that the success message disappeared at once, because live.watch() reruns the page when the plan branch moves; it now stays for 10 seconds.
+**Checked:** 214 tests pass (2 new: a saved feature is in PLAN.md with its files and shows on a second session's timeline; a claimed issue has no Save to plan). Not checked yet: two browsers on a real GitHub repository.
+
+---
+
+## 2026-12-20 — Notifications for claimed tasks `bug fix`
+
+**Who:** kiki0518 · **Tool / model:** Claude Code, Claude Opus 5.5 · branch `feat/plan-branch-sync` · **Related:** DECISIONS.md 2026-12-20 (A task without a Branch line uses its issue's branch)
+
+1. 「我想確認現在如果要 demo 通知的形式 是會在頁面上也會呈現嗎？」→ AI read the code: the page toast and the merge comment both need a Branch line in PLAN.md, which Claim and Save to plan never write, and a claim wrote no Files; so neither would fire in the demo.
+2. 「好，幫我做正式修」→ plan.link_branches() links such tasks to their issue's branch (name or "Closes #N"); notify passes the PR description; Claim's files go into PLAN.md through the sync.
+
+**Kept / changed:** the AI also linked tasks on the Plan view, where the claimed branch would otherwise be listed as unplanned work.
+**Checked:** 218 tests pass (4 new: a claimed issue's branch starts, merges and notifies the teammate on the same file; "Closes #1" links a branch with any name; a merged branch wins and a named one is never taken; claim files follow the claim). The two scenario tests fail with linking turned off. Not checked: a real merge on GitHub.
+
+---
+
+## 2026-12-20 — Poll GitHub's branches with git ls-remote `feature`
+
+**Who:** kiki0518 · **Tool / model:** Claude Code, Claude Opus 5.5 · branch `feat/plan-branch-sync` · **Related:** DECISIONS.md 2026-12-20 (git ls-remote every 5 seconds)
+
+1. 「不能更頻繁的輪詢嗎？」→ AI explained the API limit (5,000 an hour per token, shared by the user's tabs) and proposed `git ls-remote` (no API request) every 5 seconds, fetching only on a change; ETag requests as the other option.
+2. 「好，改成 ls-remote 每 5 秒」→ github.remote_heads() and live.POLL_SECONDS = 5; repo_scan.git() got a timeout.
+
+**Kept / changed:** the AI added the timeout and `GIT_TERMINAL_PROMPT=0` so a slow network or a private repository without a token cannot hang the page, and polls only `--heads` (a repository's `refs/pull/*` keeps every closed PR).
+**Checked:** 221 tests pass (3 new: a change in GitHub's branches fetches once; remote_heads sends the token as environment only and never waits for a password; git gives up after its timeout). One real `ls-remote` of the public example repository took 0.56 s without a token. Not checked: two browsers on the deployed app.
