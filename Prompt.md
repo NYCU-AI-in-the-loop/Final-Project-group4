@@ -468,6 +468,15 @@ Checked: 49 tests pass; headless AppTest in mock mode: submitting the form rende
 
 ---
 
+## 2026-12-20 — Documentation placeholders are not hidden `bug fix`
+
+**Who:** kiki0518 · **Tool / model:** Claude Code, Claude Opus 5.5 · branch `fix/redact-placeholders` · **Related:** DECISIONS.md 2026-12-20 (Documentation placeholders are not hidden)
+
+1. 「Hid 2 secret-looking value(s) in README.md… 這個代表什麼？」→ AI ran safety.redact on our README: the two hits were `OPENAI_API_KEY=your-openai-api-key` and `ANTHROPIC_API_KEY=your-anthropic-api-key`, placeholders, not secrets. It suggested leaving it until after the demo, because the change alters what is sent to the model and needs prompt suite runs.
+2. 「先開 PR」→ placeholder words are left by the `NAME=value` rule; a draft PR until the prompt suite has run.
+
+**Kept / changed:** the AI's first rule also let `examplesecret99` through (a test caught it); placeholders are now whole words joined by `-`/`_`, without digits.
+**Checked:** 225 tests pass (13 new cases: 9 placeholders left, 4 real-looking values still hidden). Our README now hides 0 values. Prompt suite (claude-haiku-5-5), two runs each: before 20, 17 passed (replay recall 0.65, 0.61; precision 0.79, 0.76); after 18, 19 (0.61, 0.67; 0.72, 0.76): within run-to-run noise. In the eval repository only `deployment.md` is redacted differently. Results: `evals/results/redact-*`.
 ## 2026-12-20 — PR #46 review: write only on Save and Claim, Windows fixes `fix`
 
 **Who:** kiki0518 · **Tool / model:** Claude Code, Claude Opus 5.5 · branch `feat/plan-branch-sync` (PR #46, review by bbbguji) · **Related:** DECISIONS.md 2026-12-20 (opening a repository never writes to it)
