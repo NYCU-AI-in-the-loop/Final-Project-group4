@@ -5,7 +5,8 @@ Run by .github/workflows/notify-on-merge.yml when a pull request is merged:
     python -m impactmap.notify              # in GitHub Actions: reads the event, comments on the PR
     python -m impactmap.notify --dry-run    # prints the comment instead of posting it
 
-Who waited comes from PLAN.md and git, the same steps the Plan view shows. The comment goes on the
+Who waited comes from PLAN.md (on the plan branch, plan.PLAN_BRANCH) and git, the same steps the
+Plan view shows. The comment goes on the
 merged pull request and @-mentions the owners of the waiting tasks, so GitHub notifies them (by
 email too, if they have that on). Standard library only: the workflow needs no pip install.
 """
@@ -97,20 +98,22 @@ def body(merged, waiting):
     return "\n".join(lines)
 
 
-def message(repo, base, branch, merge_sha="", today=None, merged_by=""):
+def message(repo, base, branch, merge_sha="", today=None, merged_by="", pr_body=""):
     """The comment for merging `branch` into `base`, or "" when no task waited for it.
 
     `merged_by`: the login of whoever merged; their own waiting tasks are left out, as are the
-    merged task's owner's: both know the work is merged.
+    merged task's owner's: both know the work is merged. `pr_body`: the pull request's description,
+    whose "Closes #12" links the branch to #12's task (as does a name like `12-add-export`).
     """
     loaded = plan.read(repo, base)
     if loaded is None:
         return ""
-    tasks, _ = loaded
+    prs = [{"branch": branch, "body": pr_body}]
+    tasks = plan.linked(repo, base, loaded[0], prs)
     merged_ids = {t.id for t in tasks if t.branch and t.branch == branch}
     if not merged_ids:
         return ""
-    status = plan.statuses(repo, base, tasks)
+    status = plan.statuses(repo, base, tasks, prs)
     in_flight = [(b, []) for b in repo_scan.in_flight_branches(repo, base)]
     tasks, _ = plan.match_branches(tasks, status, in_flight)
     if merge_sha:       # what the pull request really changed, planned or not
@@ -137,7 +140,7 @@ def main(argv=None):
         return 0
     merged_by = (pr.get("merged_by") or {}).get("login") or ""
     text = message(args.repo, pr["base"]["ref"], pr["head"]["ref"], pr.get("merge_commit_sha") or "", _today(),
-                   merged_by=merged_by)
+                   merged_by=merged_by, pr_body=pr.get("body") or "")
     if not text:
         print(f"No task in {plan.PLAN_FILE} waited for {pr['head']['ref']}.")
         return 0

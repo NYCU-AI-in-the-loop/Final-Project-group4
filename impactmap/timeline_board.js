@@ -7,6 +7,9 @@
 // A card of work in flight (data-row) can be dragged up or down to another place in the list: the
 // cards in between make room while it moves, and on drop `moved` ({id, index}) tells Python, which
 // keeps that order for this session.
+// My own task (data-from, data-to) has a handle on each end: dragging one moves that end by whole
+// days, never before today nor past the other end, and on drop `resized` ({from, to}, YYYY-MM-DD)
+// tells Python, which keeps those days for this session.
 const CLICK_DELAY = 250;
 const VISIBLE_DAYS = 12;          // timeline.DAYS_BEFORE + DAYS_AFTER + 1
 const DRAG_START = 5;             // px the pointer moves before a press becomes a drag
@@ -85,6 +88,22 @@ function setUp(root, setTriggerValue) {
     rest.splice(index, 0, card);
     return rest;
   };
+  // Days as column numbers on this chart: column 0 is data-first-day.
+  const DAY = 86400000;
+  const firstDay = Date.parse(`${chart.dataset.firstDay}T00:00:00Z`);
+  const columnOf = (iso) => Math.round((Date.parse(`${iso}T00:00:00Z`) - firstDay) / DAY);
+  const dayOf = (column) => new Date(firstDay + column * DAY).toISOString().slice(0, 10);
+  const columnCount = Number(getComputedStyle(chart).getPropertyValue('--n')) || 1;
+  const todayColumn = Number(chart.dataset.today) || 0;
+  const MIN_COLUMNS = 2;                                    // timeline.MIN_COLUMNS
+  // Where my task is drawn while an end is dragged, and the days shown in its subtitle.
+  const placeResized = (card, from, to) => {
+    const last = Math.max(to, from + MIN_COLUMNS - 1);
+    card.style.left = `${(100 * from) / columnCount}%`;
+    card.style.width = `${(100 * (last - from + 1)) / columnCount}%`;
+    const sub = card.querySelector('.imt-sub');
+    if (sub) sub.textContent = `${dayOf(from).slice(5).replace('-', '/')} → ${dayOf(to).slice(5).replace('-', '/')}`;
+  };
   let press = null;
   let dragged = false;
   let index = null;
@@ -92,7 +111,14 @@ function setUp(root, setTriggerValue) {
     area.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
       const card = area === scroller && e.target.closest ? e.target.closest('.imt-bar[data-row]') : null;
+      const handle = card && card.dataset.from && e.target.closest('.imt-handle');
       press = { x: e.clientX, y: e.clientY, left: scroller.scrollLeft, id: e.pointerId, area, card, mode: null };
+      if (handle) {
+        press.edge = handle.dataset.edge;
+        press.from = columnOf(card.dataset.from);
+        press.to = columnOf(card.dataset.to);
+        press.days = [press.from, press.to];
+      }
       dragged = false;
     });
     area.addEventListener('pointermove', (e) => {
@@ -101,14 +127,25 @@ function setUp(root, setTriggerValue) {
       const dy = e.clientY - press.y;
       if (!press.mode) {
         if (Math.max(Math.abs(dx), Math.abs(dy)) < DRAG_START) return;
-        press.mode = press.card && Math.abs(dy) > Math.abs(dx) ? 'move' : 'scroll';
+        if (press.edge) press.mode = 'resize';
+        else press.mode = press.card && Math.abs(dy) > Math.abs(dx) ? 'move' : 'scroll';
         dragged = true;
         area.setPointerCapture(e.pointerId);
         root.classList.add('imt-dragging');
         if (press.mode === 'move') press.card.classList.add('imt-lifted');
+        if (press.mode === 'resize') press.card.classList.add('imt-resizing');
       }
       if (press.mode === 'scroll') {
         scroller.scrollLeft = press.left - dx;
+        return;
+      }
+      if (press.mode === 'resize') {
+        const shift = Math.round(dx / col());
+        let [from, to] = [press.from, press.to];
+        if (press.edge === 'start') from = Math.max(todayColumn, Math.min(press.from + shift, to));
+        else to = Math.min(columnCount - 1, Math.max(press.to + shift, from));
+        press.days = [from, to];
+        placeResized(press.card, from, to);
         return;
       }
       press.card.style.transform = `translateY(${dy}px)`;
@@ -119,6 +156,11 @@ function setUp(root, setTriggerValue) {
     });
     const release = () => {
       if (press && press.mode === 'move') drop(press.card);
+      if (press && press.mode === 'resize') {
+        press.card.classList.remove('imt-resizing');
+        const [from, to] = press.days;
+        if (from !== press.from || to !== press.to) setTriggerValue('resized', { from: dayOf(from), to: dayOf(to) });
+      }
       press = null;
       root.classList.remove('imt-dragging');
     };

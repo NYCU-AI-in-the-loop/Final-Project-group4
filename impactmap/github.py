@@ -9,6 +9,7 @@ import json
 import os
 import re
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -78,12 +79,15 @@ def open_prs(owner, name):
 
 
 def open_issues(owner, name):
-    """Open issues (not PRs: the issues API lists both) with their assignees' logins."""
+    """Open issues (not PRs: the issues API lists both) with their assignees' logins.
+
+    `due`: the due date ("YYYY-MM-DD") of the issue's milestone, "" without one."""
     return [{"number": i["number"], "title": i["title"], "login": i["user"]["login"],
              "assignees": [a["login"] for a in i["assignees"]], "comments": i["comments"],
              "url": i["html_url"], "body": i["body"] or "",
              "labels": [l["name"] for l in i.get("labels") or [] if isinstance(l, dict)],
-             "created_at": i.get("created_at") or ""}
+             "created_at": i.get("created_at") or "",
+             "due": ((i.get("milestone") or {}).get("due_on") or "")[:10]}
             for i in api(f"/repos/{owner}/{name}/issues?state=open&per_page=100")
             if "pull_request" not in i]
 
@@ -265,3 +269,79 @@ def save_claim(owner, name, number, body, comment_id=0, login=""):
         except urllib.error.HTTPError as e:
             warnings.append(f"Comment posted, but assigning {login} failed (HTTP {e.code}).")
     return comment["html_url"], warnings
+
+
+class Conflict(WriteError):
+    """Someone else changed the file or branch since it was read: read it again and retry."""
+
+
+def issue_closed(owner, name, number):
+    """The day issue `number` was closed ("YYYY-MM-DD"), or "" while it is open."""
+    return (api(f"/repos/{owner}/{name}/issues/{number}").get("closed_at") or "")[:10]
+
+
+def read_file(owner, name, path, branch):
+    """(text, blob sha) of `path` on `branch`, or None when the branch or the file does not exist."""
+    try:
+        found = api(f"/repos/{owner}/{name}/contents/{urllib.parse.quote(path)}"
+                    f"?ref={urllib.parse.quote(branch, safe='')}")
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None
+        raise
+    return base64.b64decode(found["content"]).decode("utf-8"), found["sha"]
+
+
+def _write_error(e, what):
+    if e.code in (409, 422):
+        return Conflict(f"{what}: someone else changed it first.")
+    if e.code in (401, 403, 404):
+        return WriteError(f"GitHub refused {what} (HTTP {e.code}). The GitHub token needs "
+                          "\"Contents: Read and write\" on this repository, and the branch must not be protected.")
+    return WriteError(f"Could not save {what} (HTTP {e.code}).")
+
+
+def write_file(owner, name, path, branch, text, sha, message):
+    """Commit `text` as `path` on `branch` over the version `sha` (from read_file()); returns the new
+    blob sha. Raises Conflict when the file changed since `sha` was read."""
+    if not token():
+        raise WriteError("No GitHub token: nothing is saved to GitHub.")
+    try:
+        done = api(f"/repos/{owner}/{name}/contents/{urllib.parse.quote(path)}", "PUT",
+                   {"message": message, "branch": branch, "sha": sha,
+                    "content": base64.b64encode(text.encode("utf-8")).decode()})
+    except urllib.error.HTTPError as e:
+        raise _write_error(e, f"{path} on {branch}") from e
+    return done["content"]["sha"]
+
+
+def create_branch(owner, name, branch, path, text, message):
+    """Make `branch` with one commit holding only `path` (no history shared with the code).
+    Raises Conflict when the branch already exists."""
+    if not token():
+        raise WriteError("No GitHub token: nothing is saved to GitHub.")
+    repo = f"/repos/{owner}/{name}"
+    try:
+        tree = api(f"{repo}/git/trees", "POST",
+                   {"tree": [{"path": path, "mode": "100644", "type": "blob", "content": text}]})
+        commit = api(f"{repo}/git/commits", "POST", {"message": message, "tree": tree["sha"], "parents": []})
+        api(f"{repo}/git/refs", "POST", {"ref": f"refs/heads/{branch}", "sha": commit["sha"]})
+    except urllib.error.HTTPError as e:
+        raise _write_error(e, f"the {branch} branch") from e
+    return commit["sha"]
+
+
+LS_REMOTE_SECONDS = 10
+
+
+def remote_heads(repo, owner, name):
+    """Every branch on GitHub and the commit it points to, as one text: `git ls-remote --heads`.
+
+    Not a REST API call, so it does not count against the 5,000 (or 60) requests an hour, and a
+    public repository needs no token. It changes whenever someone saves the plan (the plan branch),
+    pushes or deletes a branch, or merges (the base branch). `repo`: any local directory, e.g. the
+    clone; git runs there. Raises RuntimeError when GitHub cannot be reached or refuses.
+    """
+    env = {**(git_auth_env() or {}), "GIT_TERMINAL_PROMPT": "0"}     # never wait for a password
+    return git(repo, "ls-remote", "--heads", f"https://github.com/{owner}/{name}.git",
+               env=env, timeout=LS_REMOTE_SECONDS)

@@ -37,7 +37,7 @@ def test_a_plan_md_end_still_ahead_ends_the_bar_and_a_passed_one_is_said():
     bars = timeline.bars(cards, TODAY, {"s1": "2026-12-11"}, tasks)
     assert (bar(bars, "branch:a").end, bar(bars, "branch:a").ongoing) == (date(2026, 12, 19), False)
     b = bar(bars, "branch:b")
-    assert b.ongoing and b.end == TODAY and "planned end 12/15 passed" in b.subtitle
+    assert b.ongoing and b.end == TODAY and "target 12/15 passed" in b.subtitle
 
 
 def test_titles_name_the_issue_and_a_branch_without_one():

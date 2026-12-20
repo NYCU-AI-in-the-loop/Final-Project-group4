@@ -8,7 +8,9 @@ is announced once, on whichever view is open.
 
 A local repository is seen within REFRESH_SECONDS. A GitHub URL is fetched again every
 `fetch_every` seconds while the page is open: watch() raises FETCH_KEY, which app.load_repo() uses
-as part of its cache key.
+as part of its cache key. In between, `poll` asks GitHub every POLL_SECONDS for its branches
+(github.remote_heads(), `git ls-remote`, which costs no API request): when a teammate saves the
+plan, pushes a branch or merges, the page fetches at once instead of at its next fetch.
 """
 import time
 
@@ -18,21 +20,38 @@ from impactmap.repo_scan import git
 
 HALO_SECONDS = 12                     # how long a fresh merge or branch stays highlighted
 REFRESH_SECONDS = 3
+POLL_SECONDS = 5                      # one `git ls-remote` each, not a REST API request
 FETCH_KEY = "repo_fetch"              # app.py's load_repo() fetches from GitHub again when this goes up
 
 
+def _fetch_now():
+    st.session_state["plan_fetched_at"] = time.time()
+    st.session_state[FETCH_KEY] = st.session_state.get(FETCH_KEY, 0) + 1
+    st.rerun()
+
+
 @st.fragment(run_every=REFRESH_SECONDS)
-def watch(repo, fetch_every=0):
+def watch(repo, fetch_every=0, poll=None):
     """Rerun the page when a branch, merge or PLAN.md commit lands, or when a highlight runs out.
 
     `fetch_every`: seconds between fetches from GitHub (0 for a local path, which is never fetched).
+    `poll`: a function returning GitHub's branches (github.remote_heads()), or None for a local path.
     """
     if fetch_every:
         last = st.session_state.setdefault("plan_fetched_at", time.time())
         if time.time() - last >= fetch_every:
-            st.session_state["plan_fetched_at"] = time.time()
-            st.session_state[FETCH_KEY] = st.session_state.get(FETCH_KEY, 0) + 1
-            st.rerun()
+            _fetch_now()
+    if poll and time.time() - st.session_state.get("plan_polled_at", 0) >= POLL_SECONDS:
+        st.session_state["plan_polled_at"] = time.time()
+        try:
+            head = poll()
+        except Exception:
+            head = None                      # tried again in POLL_SECONDS
+        if head is not None:
+            seen = st.session_state.get("remote_heads")
+            st.session_state["remote_heads"] = head
+            if seen is not None and seen != head:
+                _fetch_now()
     try:
         heads = git(repo, "for-each-ref", "--format=%(refname) %(objectname)")
     except RuntimeError:

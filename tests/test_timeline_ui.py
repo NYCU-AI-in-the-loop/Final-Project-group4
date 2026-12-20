@@ -55,8 +55,9 @@ def test_add_task_draws_my_task_and_marks_who_edits_the_same_files(app):
     assert not app.exception
     assert app.asked == ['Let a cart hold a gift note']
     shown = html_text(app)
-    # feat/2-coupon-codes edits shop/cart.py too; the other two branches are unrelated.
-    assert '1 edits the same files' in shown and '2 unrelated, dimmed' in shown
+    # feat/2-coupon-codes edits shop/cart.py too; the other two branches and PLAN.md's two tasks
+    # nobody started (T5, T6) are unrelated.
+    assert '1 edits the same files' in shown and '4 unrelated, dimmed' in shown
     assert 'AI (claude · fake)' in shown and 'Edits the same files' in shown   # source and role legend
     assert [b.label for b in app.button if b.label in ('Edit file list', 'Clear')] == ['Edit file list', 'Clear']
     # A new feature has no issue to claim.
@@ -73,7 +74,9 @@ def test_an_edited_file_list_is_compared_without_asking_the_ai_again(app):
     assert not app.exception
     assert len(app.asked) == 1
     shown = html_text(app)
-    assert '2 edit the same files' in shown and '1 unrelated, dimmed' in shown
+    assert '2 edit the same files' in shown and '2 unrelated, dimmed' in shown     # 1 branch and T5
+    # T6 is only planned (no branch yet), but shop/web.py, in its PLAN.md files, imports both of mine.
+    assert '1 imports your files' in shown
     button(app, 'Clear').click().run()
     assert 'files predicted' not in html_text(app) and 'Add Task' in [b.label for b in app.button]
 
@@ -99,3 +102,65 @@ def test_a_teammate_starting_or_merging_a_planned_task_is_announced_on_the_timel
     assert any('started T5 Email a receipt after payment' in t for t in toasts)
     app.run()
     assert not app.toast                       # announced once
+
+
+def chart_html(app):
+    import json
+    return json.loads(app.get('bidi_component')[0].proto.json)['html']
+
+
+def test_my_task_has_drag_handles_and_keeps_the_days_it_was_dragged_to(app):
+    from datetime import date as day
+    button(app, 'Add Task').click().run()
+    next(t for t in app.text_area if t.label == 'Describe the change').input('Gift notes').run()
+    button(app, 'Analyze').click().run()
+    today = day.today()
+    assert f'data-from="{today.isoformat()}"' in chart_html(app) and 'imt-handle-end' in chart_html(app)
+    # What app.py keeps when timeline_board reports `resized` (an end dragged five days later).
+    later = day.fromordinal(today.toordinal() + 5)
+    app.session_state['intention']['dates'] = (today, later)
+    app.run()
+    assert not app.exception
+    assert f'data-from="{today.isoformat()}" data-to="{later.isoformat()}"' in chart_html(app)
+
+
+def test_a_new_feature_saved_to_the_plan_shows_on_a_teammates_open_timeline(app, tmp_path):
+    """Save to plan commits my new feature to PLAN.md on the plan branch; another session (B)
+    that already has the timeline open draws it on its next run (live.py reruns on the new commit)."""
+    from streamlit.testing.v1 import AppTest
+    from impactmap import plan
+    repo = app.session_state['repo']
+    teammate = AppTest.from_file('../app.py', default_timeout=30)
+    teammate.session_state['repo'] = repo
+    teammate.session_state['view'] = 'Timeline'
+    teammate.run()
+    assert 'Gift notes' not in chart_html(teammate)
+
+    button(app, 'Add Task').click().run()
+    next(t for t in app.text_area if t.label == 'Describe the change').input('Gift notes').run()
+    button(app, 'Analyze').click().run()
+    button(app, 'Save to plan').click().run()
+    in_dialog = lambda: [b for b in app.button if b.label == 'Save to plan'][-1]   # after the summary bar's
+    assert in_dialog().disabled                # no token, so no login: the owner must be typed
+    next(t for t in app.text_input if t.label == 'Your GitHub login').input('kiki').run()
+    in_dialog().click().run()
+    assert not app.exception
+    assert any('Saved T7 Gift notes' in s.value for s in app.success)
+    assert 'intention' not in app.session_state           # my draft became a PLAN.md task
+    assert 'T7 Gift notes' in chart_html(app)               # drawn as a planned task, also for me
+    text = plan.read_text(repo, 'main')
+    assert '## T7 — Gift notes\n**Owner:** kiki\n' in text and '**Files:** `shop/cart.py`' in text
+    assert '**End:**' not in text.split('## T7')[1]          # not dragged: no End yet
+
+    teammate.run()
+    assert not teammate.exception
+    assert 'T7 Gift notes' in chart_html(teammate)
+
+
+def test_a_claimed_issue_is_not_saved_through_save_to_plan(app):
+    """Only a new feature gets Save to plan; an issue reaches PLAN.md through Claim."""
+    app.session_state['intention'] = {'repo': app.session_state['repo'], 'text': '#3 x', 'issue': 3,
+                                      'report': None, 'warnings': [], 'files': ['shop/cart.py']}
+    app.run()
+    assert not app.exception
+    assert 'Save to plan' not in [b.label for b in app.button]

@@ -127,3 +127,78 @@ def test_the_person_who_merged_is_not_told_about_their_own_merge(shop, tmp_path,
     assert notify.main(['--repo', str(shop), '--event', event_file(tmp_path, merged_by='dave')]) == 0
     assert not [c for c in calls if c[0] == 'POST']   # nobody else waited: no comment at all
     assert 'No task' in capsys.readouterr().out
+
+
+# --- Tasks without a Branch line (Claim, Save to plan) are linked to their issue's branch ---
+
+CLAIMED_PLAN = """# Plan
+
+## #1 — Pay with a saved card
+**Owner:** alice
+**Start:** 2026-12-14
+**Files:** `shop/payments.py`
+
+## T2 — Refund an order
+**Owner:** bob
+**Start:** 2026-12-14
+**Files:** `shop/payments.py`, `shop/orders.py`
+"""
+
+
+@pytest.fixture
+def claimed(tmp_path):
+    """A repository whose PLAN.md has alice's claimed #1 and bob's T2 on the same file, no Branch lines."""
+    import subprocess
+    repo = tmp_path / 'claimed'
+    who = {'GIT_AUTHOR_NAME': 'alice', 'GIT_AUTHOR_EMAIL': 'a@x', 'GIT_COMMITTER_NAME': 'alice',
+           'GIT_COMMITTER_EMAIL': 'a@x', 'HOME': str(tmp_path), 'PATH': __import__('os').environ['PATH']}
+
+    def run(*args):
+        subprocess.run(['git', '-C', str(repo), *args], check=True, capture_output=True, env=who)
+    repo.mkdir()
+    run('init', '-q', '-b', 'main')
+    (repo / 'shop').mkdir()
+    (repo / 'shop' / 'payments.py').write_text('def pay(): pass\n')
+    (repo / 'PLAN.md').write_text(CLAIMED_PLAN)
+    run('add', '.')
+    run('commit', '-q', '-m', 'start')
+    return repo, run
+
+
+def work_on(repo, run, branch):
+    run('checkout', '-q', '-b', branch)
+    (repo / 'shop' / 'payments.py').write_text('def pay(card=None): pass\n')
+    run('commit', '-q', '-am', 'saved cards')
+    run('checkout', '-q', 'main')
+
+
+def test_a_claimed_issues_branch_is_found_by_its_name_and_its_merge_tells_who_waited(claimed):
+    from impactmap import plan
+    repo, run = claimed
+    tasks, _ = plan.read(repo, 'main')
+    assert plan.statuses(repo, 'main', tasks)['#1'] == 'not started'
+    work_on(repo, run, '1-pay-saved-card')
+    assert plan.statuses(repo, 'main', tasks)['#1'] == 'in progress'      # "alice started #1" on the page
+    run('merge', '-q', '--no-ff', '-m', 'Merge pull request #3 from shop/1-pay-saved-card', '1-pay-saved-card')
+    assert plan.statuses(repo, 'main', tasks)['#1'] == 'done'             # "alice merged #1" on the page
+    text = notify.message(repo, 'main', '1-pay-saved-card', today=TODAY)
+    assert '@bob' in text and 'T2' in text and '`shop/payments.py`' in text and '@alice' not in text
+
+
+def test_a_pull_request_that_closes_the_issue_links_a_branch_with_any_name(claimed):
+    repo, run = claimed
+    work_on(repo, run, 'feat/saved-card')
+    run('merge', '-q', '--no-ff', '-m', 'Merge pull request #3 from shop/feat/saved-card', 'feat/saved-card')
+    assert notify.message(repo, 'main', 'feat/saved-card', today=TODAY) == ''
+    text = notify.message(repo, 'main', 'feat/saved-card', today=TODAY, pr_body='Adds cards.\n\nCloses #1')
+    assert '@bob' in text
+
+
+def test_a_merged_branch_wins_and_a_branch_another_task_names_is_never_taken():
+    from impactmap import plan
+    tasks = [Task('#1', 'x', 'alice', TODAY, TODAY, issue=1),
+             Task('T9', 'y', 'carl', TODAY, TODAY, branch='1-theirs')]
+    linked = plan.link_branches(tasks, merged={'1-old'}, existing={'1-new', '1-theirs'})
+    assert linked[0].branch == '1-old' and linked[1].branch == '1-theirs'
+    assert plan.link_branches(tasks, set(), {'1-theirs'})[0].branch == ''
+    assert plan.link_branches([Task('T3', 'z', 'a', TODAY, TODAY)], set(), {'3-x'})[0].branch == ''   # no issue

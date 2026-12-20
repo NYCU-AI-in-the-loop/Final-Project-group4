@@ -1,7 +1,10 @@
-"""The team plan: tasks written in PLAN.md on the base branch, their status read from git.
+"""The team plan: tasks written in PLAN.md on the plan branch, their status read from git.
 
-PLAN.md holds what people decide (who does what, when, after which task, in which files); whether a
-task has started or is done is never written there, it comes from its branch. One section per task:
+PLAN.md lives on PLAN_BRANCH, a branch that holds only that file, so every change to the plan is a
+commit there (plan_sync.py keeps it in step with GitHub issues). A repository without that branch
+yet is read from its base branch. PLAN.md holds what people decide (who does what, when, after
+which task, in which files); whether a task has started or is done is never written there, it
+comes from its branch. One section per task:
 
     ## T3 — Dependency arrows
     **Owner:** Sheng-Wei
@@ -12,17 +15,22 @@ task has started or is done is never written there, it comes from its branch. On
     **Files:** `impactmap/plan.py`
     **Issue:** #41
 
-Only Owner, Start and End are required; other lines in a section are free text and are ignored.
+A section for a GitHub issue has the issue as its id (`## #12 — Add export`) and needs no Issue
+line. Only Owner and Start are required. Without End the task lasts OPEN_DAYS; `**Closed:**` is
+the day its issue was closed. Other lines in a section are free text and are ignored.
 """
 import re
 import subprocess
 from dataclasses import dataclass, field, replace
-from datetime import date
-from pathlib import Path
+from datetime import date, timedelta
 
+from impactmap.github import CLOSES_RE, issue_in_branch_name
 from impactmap.repo_scan import git
 
 PLAN_FILE = "PLAN.md"
+PLAN_BRANCH = "impactmap/plan"     # holds only PLAN_FILE; every change to the plan is a commit there
+OPEN_DAYS = 4                      # a task without End lasts this many days, its start included
+ISSUE_ID_RE = re.compile(r"^#(\d+)$")
 HEADING_RE = re.compile(r"^##\s+(\S+)\s+[—–-]+\s+(.+?)\s*$")
 FIELD_RE = re.compile(r"^\*\*(\w+):\*\*\s*(.*?)\s*$")
 # "Merge pull request #40 from org/feat/x" (GitHub) or "Merge branch 'feat/x'" (git merge).
@@ -41,6 +49,8 @@ class Task:
     files: list = field(default_factory=list)
     issue: int = 0
     changed: list = field(default_factory=list)     # files its branch really changes: from git, never in PLAN.md
+    closed: date = None      # the day its issue was closed (**Closed:**), from GitHub
+    end_set: bool = True     # False: no End in PLAN.md, `end` is only OPEN_DAYS after the start
 
     @property
     def off_plan(self):
@@ -97,26 +107,31 @@ def parse(text):
     """(tasks, warnings). A task with a problem is left out and named in a warning; the rest are kept."""
     tasks, warnings = [], []
     for tid, title, fields in _sections(text):
-        missing = [name for name in ("Owner", "Start", "End") if not fields.get(name.lower())]
+        missing = [name for name in ("Owner", "Start") if not fields.get(name.lower())]
         if missing:
             warnings.append(f"{tid}: missing {', '.join(missing)}; left out.")
             continue
         try:
-            start, end = date.fromisoformat(fields["start"]), date.fromisoformat(fields["end"])
+            start = date.fromisoformat(fields["start"])
+            end = date.fromisoformat(fields["end"]) if fields.get("end") else None
+            closed = date.fromisoformat(fields["closed"]) if fields.get("closed") else None
         except ValueError:
-            warnings.append(f"{tid}: dates must look like 2026-12-15, got {fields['start']!r} and "
-                            f"{fields['end']!r}; left out.")
+            warnings.append(f"{tid}: dates must look like 2026-12-15, got "
+                            + " and ".join(repr(fields[k]) for k in ("start", "end", "closed") if fields.get(k))
+                            + "; left out.")
             continue
+        end_set = end is not None
+        end = end or start + timedelta(days=OPEN_DAYS - 1)
         if end < start:
             warnings.append(f"{tid}: End is before Start; left out.")
             continue
         if any(t.id == tid for t in tasks):
             warnings.append(f"{tid}: a second task with this id; left out.")
             continue
-        issue = re.sub(r"\D", "", fields.get("issue", ""))
+        issue = re.sub(r"\D", "", fields.get("issue", "")) or (ISSUE_ID_RE.match(tid) or [None, ""])[1]
         tasks.append(Task(tid, title, fields["owner"], start, end, branch=fields.get("branch", ""),
                           after=_items(fields.get("after", "")), files=_items(fields.get("files", "")),
-                          issue=int(issue) if issue else 0))
+                          issue=int(issue) if issue else 0, closed=closed, end_set=end_set))
     ids = {t.id for t in tasks}
     for t in tasks:
         unknown = [a for a in t.after if a not in ids or a == t.id]
@@ -129,15 +144,19 @@ def parse(text):
 def entry(task):
     """The PLAN.md section for `task`; parse() reads it back unchanged."""
     lines = [f"## {task.id} — {' '.join(task.title.split())}", f"**Owner:** {task.owner}",
-             f"**Start:** {task.start.isoformat()}", f"**End:** {task.end.isoformat()}"]
+             f"**Start:** {task.start.isoformat()}"]
+    if task.end_set:
+        lines.append(f"**End:** {task.end.isoformat()}")
     if task.branch:
         lines.append(f"**Branch:** {task.branch}")
     if task.after:
         lines.append(f"**After:** {', '.join(task.after)}")
     if task.files:
         lines.append(f"**Files:** {', '.join(f'`{f}`' for f in task.files)}")
-    if task.issue:
+    if task.issue and task.id != f"#{task.issue}":
         lines.append(f"**Issue:** #{task.issue}")
+    if task.closed:
+        lines.append(f"**Closed:** {task.closed.isoformat()}")
     return "\n".join(lines) + "\n"
 
 
@@ -169,21 +188,31 @@ def branch_name(task_id, title):
     return "-".join([task_id.lower(), *words])
 
 
+def _has_plan(repo, ref):
+    return subprocess.run(["git", "-C", str(repo), "cat-file", "-e", f"{ref}:{PLAN_FILE}"],
+                          capture_output=True).returncode == 0
+
+
+def plan_ref(repo, base):
+    """Where PLAN.md is read from: the plan branch here, else GitHub's as last fetched, else `base`
+    (a repository whose plan branch does not exist yet)."""
+    return next((r for r in (PLAN_BRANCH, f"origin/{PLAN_BRANCH}") if _has_plan(repo, r)), base)
+
+
+def read_text(repo, base):
+    """PLAN.md's text from plan_ref(), or None when there is none."""
+    ref = plan_ref(repo, base)
+    return git(repo, "show", f"{ref}:{PLAN_FILE}") if _has_plan(repo, ref) else None
+
+
 def read(repo, base):
-    """(tasks, warnings) from PLAN.md as committed on `base`, or None when `base` has no PLAN.md."""
-    if subprocess.run(["git", "-C", str(repo), "cat-file", "-e", f"{base}:{PLAN_FILE}"],
-                      capture_output=True).returncode != 0:
-        return None
-    return parse(git(repo, "show", f"{base}:{PLAN_FILE}"))
+    """(tasks, warnings) from PLAN.md on the plan branch (or `base`), or None when there is none."""
+    text = read_text(repo, base)
+    return None if text is None else parse(text)
 
 
-def statuses(repo, base, tasks, prs=()):
-    """{task id: "done" | "in progress" | "waiting" | "not started"}, from git only.
-
-    done: a merge commit on `base` names the task's branch (a deleted branch still counts).
-    in progress: the branch exists here, or an open pull request comes from it.
-    waiting: not started, and a task it is After is not done yet.
-    """
+def _branch_names(repo, base, prs=()):
+    """(branches merged into `base`, by their merge commits; branches that exist here or have an open PR)."""
     merged = set()
     for subject in git(repo, "log", "--merges", "--format=%s", base).splitlines():
         found = MERGE_RE.match(subject)
@@ -193,6 +222,49 @@ def statuses(repo, base, tasks, prs=()):
     existing = {r.removeprefix("refs/heads/") for r in refs if r.startswith("refs/heads/")}
     existing |= {r.removeprefix("refs/remotes/").split("/", 1)[-1] for r in refs if r.startswith("refs/remotes/")}
     existing |= {p["branch"] for p in prs}
+    return merged, existing
+
+
+def link_branches(tasks, merged, existing, prs=()):
+    """`tasks`, where a task with an issue but no Branch line gets the branch made for that issue.
+
+    Claim and Save to plan write no Branch: the branch comes later, named like `12-add-export` or
+    `issue-12`, or from a pull request that says "Closes #12". A merged branch wins over one in
+    progress; a branch another task names in PLAN.md is never taken.
+    """
+    named = {t.branch for t in tasks if t.branch}
+    closes = {}
+    for p in prs:
+        for n in CLOSES_RE.findall(p.get("body") or ""):
+            closes.setdefault(int(n), set()).add(p["branch"])
+
+    def issue_branch(number):
+        for names in (merged, existing):
+            found = sorted(b for b in names - named
+                           if issue_in_branch_name(b) == number or b in closes.get(number, ()))
+            if found:
+                return found[0]
+        return ""
+
+    return [replace(t, branch=issue_branch(t.issue)) if t.issue and not t.branch and issue_branch(t.issue) else t
+            for t in tasks]
+
+
+def linked(repo, base, tasks, prs=()):
+    """link_branches() with the branches of `repo`: the tasks as statuses() sees them."""
+    return link_branches(tasks, *_branch_names(repo, base, prs), prs)
+
+
+def statuses(repo, base, tasks, prs=()):
+    """{task id: "done" | "in progress" | "waiting" | "not started"}, from git only.
+
+    done: a merge commit on `base` names the task's branch (a deleted branch still counts).
+    in progress: the branch exists here, or an open pull request comes from it.
+    waiting: not started, and a task it is After is not done yet.
+    A task without a Branch line uses its issue's branch (link_branches()).
+    """
+    merged, existing = _branch_names(repo, base, prs)
+    tasks = link_branches(tasks, merged, existing, prs)
 
     status = {}
     for t in tasks:
@@ -363,19 +435,43 @@ def notes(tasks, status, today):
     return found
 
 
+def with_tasks(text, tasks):
+    """(PLAN.md `text` with `tasks` added at the end, the tasks as added): an id someone else
+    used in the meantime moves to the next free one."""
+    text = text if text is not None else NEW_PLAN
+    tasks = renumber(tasks, parse(text)[0])
+    return text.rstrip("\n") + "\n\n" + "\n\n".join(entry(t) for t in tasks), tasks
+
+
+NEW_PLAN = (f"# Plan\n\nThe team's tasks, kept by Impact Map on the `{PLAN_BRANCH}` branch: every change is a "
+            "commit there. Sections for GitHub issues follow the issues (title, owner, closed); their "
+            "Start and End are only set by people.\n")
+
+
+def commit_local(repo, text, message, author):
+    """Commit `text` as PLAN.md on the local plan branch, which is made the first time (no parent).
+
+    Nothing is checked out: the branch holds only PLAN.md, written with git's plumbing, so the
+    working tree and the current branch stay as they are.
+    """
+    text = text.rstrip("\n") + "\n"
+    blob = git(repo, "hash-object", "-w", "--stdin", input=text).strip()
+    tree = git(repo, "mktree", input=f"100644 blob {blob}\t{PLAN_FILE}\n").strip()
+    parent = subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", "-q", PLAN_BRANCH],
+                            capture_output=True, encoding="utf-8").stdout.strip()
+    who = {"GIT_AUTHOR_NAME": author, "GIT_AUTHOR_EMAIL": f"{author}@users.noreply.github.com",
+           "GIT_COMMITTER_NAME": author, "GIT_COMMITTER_EMAIL": f"{author}@users.noreply.github.com"}
+    commit = git(repo, "commit-tree", tree, *(["-p", parent] if parent else []), "-m", message, env=who).strip()
+    # Only moves the branch if nobody else moved it since `parent` was read.
+    git(repo, "update-ref", f"refs/heads/{PLAN_BRANCH}", commit, parent or "0" * 40)
+    return commit
+
+
 def append(repo, base, tasks, author):
-    """Commit `tasks` at the end of PLAN.md on `base`, which must be checked out (the demo repository).
+    """Commit `tasks` at the end of PLAN.md on the local plan branch (a local repository).
 
     Returns the tasks as saved: an id someone else saved in the meantime moves to the next free one.
     """
-    if git(repo, "symbolic-ref", "--short", "HEAD").strip() != base:
-        raise RuntimeError(f"{base} is not checked out in {repo}")
-    loaded = read(repo, base)
-    tasks = renumber(tasks, loaded[0] if loaded else [])
-    old = git(repo, "show", f"{base}:{PLAN_FILE}") if loaded is not None else "# Plan\n"
-    text = old.rstrip("\n") + "\n\n" + "\n\n".join(entry(t) for t in tasks) + "\n"
-    (Path(repo) / PLAN_FILE).write_text(text, encoding="utf-8")
-    who = ["-c", f"user.name={author}", "-c", f"user.email={author}@users.noreply.github.com"]
-    git(repo, "add", PLAN_FILE)
-    git(repo, *who, "commit", "-q", "-m", f"Plan {', '.join(t.id for t in tasks)}", "--", PLAN_FILE)
+    text, tasks = with_tasks(read_text(repo, base), tasks)
+    commit_local(repo, text, f"Plan {', '.join(t.id for t in tasks)}", author)
     return tasks

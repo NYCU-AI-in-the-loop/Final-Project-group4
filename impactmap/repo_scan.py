@@ -15,11 +15,16 @@ from pathlib import PurePosixPath
 GIT_UTF8 = ("-c", "core.quotePath=false", "-c", "i18n.logOutputEncoding=UTF-8")
 
 
-def git(repo, *args, env=None):
-    """Run git and return its output. `env`: extra environment variables for this command only."""
+def git(repo, *args, env=None, input=None, timeout=None):
+    """Run git and return its output. `env`: extra environment variables for this command only;
+    `input`: text sent to its standard input; `timeout`: seconds before giving up (network commands)."""
     # Not text=True: that decodes with the OS locale (cp950 on many Windows setups) and crashes.
-    r = subprocess.run(["git", "-C", str(repo), *GIT_UTF8, *args], capture_output=True,
-                       encoding="utf-8", errors="replace", env={**os.environ, **env} if env else None)
+    try:
+        r = subprocess.run(["git", "-C", str(repo), *GIT_UTF8, *args], capture_output=True, input=input,
+                           encoding="utf-8", errors="replace", env={**os.environ, **env} if env else None,
+                           timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"git {' '.join(args)} took longer than {timeout} seconds") from None
     if r.returncode != 0:
         raise RuntimeError(f"git {' '.join(args)} failed: {r.stderr.strip()}")
     return r.stdout
