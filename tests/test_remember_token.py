@@ -88,5 +88,5 @@ def test_a_saved_token_github_refuses_is_forgotten(start, monkeypatch):
     app = fill(app, 'https://github.com/org/private')
     assert any('no longer works, so it was forgotten' in e.value for e in app.error)
     assert app.session_state['gh_token'] == ''
-    app.run()                                                 # the next run tells the browser
+    # Told to the browser in the same run: no rerun follows an error to do it later.
     assert store_actions(app) == ['forget'] and app.session_state['saved_token'] == ''

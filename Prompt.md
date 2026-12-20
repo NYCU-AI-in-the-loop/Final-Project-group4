@@ -430,3 +430,15 @@ Checked: 49 tests pass; headless AppTest in mock mode: submitting the form rende
 
 **Kept / changed:** the AI first drew the component on every page, which made it the first component and broke a test that took the timeline as the first one; it now appears only on the start page and for the one run that saves or forgets. A token kept after HOME used to be dropped when the token box was left empty; it is now used.
 **Checked:** 216 tests pass (5 new: the start page asks the browser; saved only when ticked; a saved token is used and unticking forgets it; a refused saved token is forgotten; a shared server ignores `GITHUB_TOKEN`). Not checked: localStorage in a real browser (no browser automation here).
+
+---
+
+## 2026-12-20 — Next needed a second click; a refused saved token stayed saved `fix`
+
+**Who:** kiki0518 · **Tool / model:** Claude Code, Claude Opus 5.5 · branch `feat/remember-token` (PR #48, review by bbbguji) · **Related:** DECISIONS.md 2026-12-20 (remember the token)
+
+1. 「為什麼現在在初始畫面按 next 會先閃一下 要按第二下才會真的開始？」→ AI drove the page in headless Chrome: about 0.5 s after Next, token_store.js answered `loaded` again when Streamlit redrew it, and that rerun stopped the Next run before a slow repository (first clone) opened. Fixed: `load` answers once per page.
+2. 「help me check the comment on #48 PR」→ the review's blocking item was that bug. Checked in Chrome: a refused typed token now shows its error after one click. Also found that a refused *saved* token showed "forgotten" but stayed in local storage (the forget waited for a rerun that an error never starts): now told to the browser in the same run. README: the Remember paragraph moved below the "What needs it" table.
+
+**Kept / changed:** _(author: fill in after reading every changed line)_
+**Checked:** 216 tests pass (one test now expects the forget in the same run). In headless Chrome (mock mode): one click on Next opens an uncached GitHub URL (before: stayed on the start page); a refused typed token shows "GitHub refused the token"; a refused saved token is shown as forgotten and is gone from local storage; Remember still saves the token on Next.

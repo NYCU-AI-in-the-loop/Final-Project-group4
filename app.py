@@ -381,6 +381,7 @@ def start_page():
         if token and token == saved and not github.current_login():
             # The saved token no longer works (expired or revoked): forget it in the browser too.
             st.session_state.update(gh_token="", token_store_todo=("forget", ""))
+            browser_token_store()    # now: no rerun follows this error to do it
             hint = " The token saved in this browser no longer works, so it was forgotten: enter a new one."
         middle.error(f"Could not open the repository: {e}.{hint}")
         return

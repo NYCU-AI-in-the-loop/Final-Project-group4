@@ -134,13 +134,6 @@ Never commit `.env` (already gitignored).
 
 `GITHUB_TOKEN` in `.env` lets the app call the GitHub API as you. What needs it:
 
-A token typed on the start page is used for that browser session only. Tick **Remember this token
-in this browser** to keep it in the browser's local storage (`impactmap.github_token`) for the next
-visit: the start page then says "Using the token saved in this browser". Untick it and press Next to
-forget it; a saved token GitHub no longer accepts is forgotten by itself. The server never stores
-it. Anything else running on the page could read local storage, so do not tick it on a shared
-computer, and prefer a fine-grained token with an expiry.
-
 | Feature | Without a token | With a token |
 |---|---|---|
 | Read open PRs, issues and claim comments of a **public** repo | Works, but only 60 requests per hour; each issue with comments costs one request, so you hit the limit quickly | 5,000 requests per hour |
@@ -148,6 +141,13 @@ computer, and prefer a fine-grained token with an expiry.
 | Plan view fetches from GitHub again while it is open | Every 5 minutes: 2 requests each, about 24 an hour per open tab, so several tabs or using the Analysis view at the same time can hit the limit | Every minute |
 | Know which work is yours (left out of the warnings) | Only through emails picked under **Also me** | The token's login |
 | **Claim #12** (post the claim comment, assign yourself) | Not possible | Needs "Issues: Read and write" |
+
+A token typed on the start page is used for that browser session only. Tick **Remember this token
+in this browser** to keep it in the browser's local storage (`impactmap.github_token`) for the next
+visit: the start page then says "Using the token saved in this browser". Untick it and press Next to
+forget it; a saved token GitHub no longer accepts is forgotten by itself. The server never stores
+it. Anything else running on the page could read local storage, so do not tick it on a shared
+computer, and prefer a fine-grained token with an expiry.
 
 To create one: GitHub → Settings → Developer settings → Personal access tokens →
 **Fine-grained tokens** → Generate new token. Pick the repository's owner (an organization may have
