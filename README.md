@@ -75,9 +75,8 @@ Save to plan or Claim that could not be saved says so. A local path commits to i
 Your own work is left out of the warnings. Your GitHub login is the GitHub token's account (no token:
 no login, so nothing is hidden by login). Git commits record a name and an email, not a GitHub
 login, so only exact matches are hidden automatically: commits whose author name is your login, or
-that use your GitHub noreply email (`login@users.noreply.github.com` or `123+login@…`). Pick your
-other commit emails under **Also me** in the toolbar (likely ones are marked "maybe you",
-never pre-selected), or type one in and press Enter. The timeline updates without a new AI call. The base branch is `IMPACTMAP_BASE`
+that use your GitHub noreply email (`login@users.noreply.github.com` or `123+login@…`). Commits
+from your other emails count as a teammate's (the CLI takes them with `--exclude-email`). The base branch is `IMPACTMAP_BASE`
 or the repository's default branch; recent authors are those of the last 90 days.
 
 ### Setup and run
@@ -190,7 +189,7 @@ Never commit `.env` (already gitignored).
 | Read open PRs, issues and claim comments of a **public** repo | Works, but only 60 requests per hour; each issue with comments costs one request, so you hit the limit quickly | 5,000 requests per hour |
 | Read a **private** repo (e.g. our team repo if it is private) | Not possible | Works |
 | The Timeline fetches from GitHub again while it is open | When a branch on GitHub moves, else every 5 minutes; each fetch costs several requests, so several tabs at the same time can hit the limit | When a branch moves, else every minute |
-| Know which work is yours (left out of the warnings) | Only through emails picked under **Also me** | The token's login |
+| Know which work is yours (left out of the warnings) | Not possible | The token's login |
 | **Claim #12** (post the claim comment, assign yourself) | Not possible | Needs "Issues: Read and write" |
 | Commit `PLAN.md` to the `impactmap/plan` branch (sync with issues, saved tasks and dates) | Not possible: the synced plan is shown, not saved | Needs "Contents: Read and write" |
 | See a teammate's new task, branch or merge within about 5 seconds | Works for a public repo (`git ls-remote` is not an API request) | Also for a private repo |

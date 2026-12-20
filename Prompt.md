@@ -534,3 +534,14 @@ Checked: 49 tests pass; headless AppTest in mock mode: submitting the form rende
 
 **Kept / changed:** _(author: fill in after reading every changed line)_
 **Checked:** 218 tests pass (4 new: grouping, suggestions, typed paths, and the Claim dialog: uncheck, add a suggestion and a searched file, folder box, only checked files posted; the Edit file list test now unchecks and searches files; the page CSS is on every page). Checked in headless Chrome against A5 and A5_1 (mock mode, real repository, nothing posted). Not checked: the look in a real browser next to A5.
+
+---
+
+## 2026-12-20 — Remove "Also me" `refactor`
+
+**Who:** kiki0518 · **Tool / model:** Claude Code, Claude Opus 5.5 · branch `feat/timeline-only` · **Related:** DECISIONS.md 2026-12-20 ("Also me" is removed)
+
+1. 「delete the "Also me" function」→ AI removed the toolbar popover, its picker and the email list from app.py, `identity.suggestions()` / `describe()` and their tests, and the README text; kept `identity.is_me()` (login and noreply) and the CLI's `--exclude-email`.
+
+**Kept / changed:** _(author: fill in after reading every changed line)_
+**Checked:** 213 tests pass (6 Also me tests removed).

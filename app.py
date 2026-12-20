@@ -3,7 +3,6 @@ import hashlib
 import json
 import re
 import time
-from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from html import escape
 from pathlib import Path, PurePosixPath
@@ -350,10 +349,6 @@ except Exception as e:
     st.error(f"Could not open the repository `{repo_input}`: {e}. Press HOME to choose another one.")
     st.stop()
 
-# Emails the user picked as theirs under "Also me" (issue #22). The list is in the Also me popover,
-# but every part of the page leaves those commits and branches out.
-also_me = st.session_state.get("also_me", [])
-
 # The second bar: the repository, and (filled in below) what the timeline shows.
 repo_col, legend_col, add_col = st.columns([2.4, 4, 2.6], vertical_alignment="center")
 repo_slot, legend_slot = repo_col.empty(), legend_col.empty()
@@ -386,7 +381,6 @@ def close_dialog():
 with add_col.container(horizontal=True, horizontal_alignment="right", vertical_alignment="center", wrap=False):
     # Plain HTML buttons: they move the chart in the browser (timeline_board.js) without a rerun.
     st.html(timeline.NAV, width="content")
-    also_me_slot = st.container(width="content")      # filled once the branches are read
     st.button("Add Task", icon=":material/add:", type="primary", key="add_task_button",
               on_click=open_dialog, args=("add_task",))
 if not github.parse_url(repo_input):
@@ -394,39 +388,6 @@ if not github.parse_url(repo_input):
                "Issues are not shown for a local path.")
 
 available_providers = [p for p, name in KEY_NAMES.items() if os.getenv(name, "").strip()]
-
-
-@st.cache_data(ttl=600, show_spinner=False)
-def recent_people(repo_path, days, heads):
-    """(name, email) of everyone with a recent commit, most commits first; `heads` is the cache key."""
-    counts = Counter()
-    for per_file in repo_scan.recent_authors(repo_path, days).values():
-        counts.update(per_file)
-    return [author for author, _ in counts.most_common()]
-
-
-def also_me_picker(branches):
-    """Emails the user marks as their own. Commits by their login's name or noreply email need none."""
-    heads = repo_scan.git(repo, "for-each-ref", "--format=%(refname) %(objectname)")
-    people = recent_people(repo, int(days), heads) + [(b.author, b.email) for b in branches]
-    options = identity.suggestions(people, me)
-    label = {email: f"{name} <{email}>" + (" · maybe you" if maybe else "") for name, email, maybe in options}
-    picked = [e for e in st.session_state.get("also_me", []) if e not in label]   # typed in, not in git
-    # What is in effect now: a login typed but not applied with Enter still shows the old one here.
-    st.caption(identity.describe(me, also_me, hint=False, fmt=md_code))
-    # Streamlit drops a widget's state on a run where it is not drawn (after Clear), so the picks live
-    # in "also_me", which no widget owns, and the widget starts from them each time it is drawn again.
-    if "also_me_widget" not in st.session_state:
-        st.session_state["also_me_widget"] = list(also_me)
-    st.multiselect("Also me: hide these commit emails from the warnings", list(label) + picked,
-                   key="also_me_widget",
-                   on_change=lambda: st.session_state.update(also_me=st.session_state["also_me_widget"]),
-                   format_func=lambda e: label.get(e, e), accept_new_options=True,
-                   select_all=False,    # "select all" would hide every teammate
-                   placeholder="Pick or type an email",
-                   help="Git commits record a name and an email, not a GitHub login. Commits whose author "
-                        "name is your login, or that use your GitHub noreply email, are hidden already; "
-                        "pick your other emails here. Nothing is sent anywhere.")
 
 
 @st.cache_data(ttl=120, show_spinner="Syncing PLAN.md with GitHub issues...")
@@ -547,12 +508,12 @@ def short(text, n):
 def my_issue_card(number):
     """My card for issue `number` that already lists files (my branch, PR or claim)."""
     return next((c for c in cards if number and c.issue == number and c.files
-                 and diagram.owned_by(c, me, also_me)), None)
+                 and diagram.owned_by(c, me)), None)
 
 
 def others_on(number):
     """Other people's cards for issue `number`: their branch, PR, claim or assignment."""
-    return [c for c in cards if number and c.issue == number and not diagram.owned_by(c, me, also_me)]
+    return [c for c in cards if number and c.issue == number and not diagram.owned_by(c, me)]
 
 
 class AnalysisError(Exception):
@@ -607,7 +568,7 @@ if intent and intent["repo"] != repo_input:
 mine, my_files, my_importers, hits, report = None, [], [], {}, None
 if intent:
     # The analysis is kept as is; who "me" is applies on every run, so changing it needs no new AI call.
-    report = for_user(intent["report"], me, also_me) if intent["report"] else None
+    report = for_user(intent["report"], me) if intent["report"] else None
     existing = my_issue_card(intent["issue"])
     if existing:                     # my branch or claim for "#12": that card is me
         mine, my_files = existing, existing.files
@@ -626,13 +587,12 @@ if intent:
             my_importers = importers_of(repo, tuple(my_files))
         # My own assignment without files is replaced by my card; other people's work stays.
         cards = [c for c in cards if not (intent["issue"] and c.issue == intent["issue"]
-                                          and diagram.owned_by(c, me, also_me))]
+                                          and diagram.owned_by(c, me))]
         title = next((i["title"] for i in issues if i["number"] == intent["issue"]), intent["text"])
         mine = diagram.Card(id="draft", kind="draft", title=title.strip().splitlines()[0] if title.strip() else "you",
                             author=me or "you", files=my_files, issue=intent["issue"])
         cards.append(mine)
-    hits = diagram.collisions(cards, mine.id, my_files, my_importers, issue=intent["issue"], me=me,
-                              emails=also_me)
+    hits = diagram.collisions(cards, mine.id, my_files, my_importers, issue=intent["issue"], me=me)
 
 
 @st.cache_data(ttl=600, show_spinner=False)
@@ -656,7 +616,7 @@ def my_schedule(today, files=None):
     """
     files = my_files if files is None else files
     return schedule_text.for_files(repo, base, plan_tasks, prs, in_flight_days(repo, base, heads), files, today,
-                                   lambda o: identity.is_me(o.owner, o.email, me, also_me))
+                                   lambda o: identity.is_me(o.owner, o.email, me))
 
 
 def overlap_labels(files, skip_issue):
@@ -1374,9 +1334,6 @@ loading(f"git log --merges --since={since.isoformat()} {base}")
 done_items, done_warnings = finished_work(repo_input, repo, base, since.isoformat(), token_id, heads)
 past = timeline.past_bars(done_items, today, plan_tasks)
 roles = None
-with also_me_slot.popover("Also me", icon=":material/person:",
-                          help="Commit emails that are yours, so your own work is not a collision."):
-    also_me_picker(branches)
 sched = my_schedule(today) if mine and mine.kind == "draft" else None
 if mine:                     # my task takes a row before finished work fills the free space
     bars, roles = roles_and_mine(bars, today)
