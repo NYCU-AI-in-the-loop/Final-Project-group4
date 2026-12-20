@@ -63,6 +63,23 @@ def test_add_task_draws_my_task_and_marks_who_edits_the_same_files(app):
     assert not any(b.label.startswith('Review & claim') for b in app.button)
 
 
+def test_what_to_do_next_is_written_once_and_names_who_git_found(app, no_real_summary_call):
+    button(app, 'Add Task').click().run()
+    next(t for t in app.text_area if t.label == 'Describe the change').input('Let a cart hold a gift note').run()
+    button(app, 'Analyze').click().run()
+    assert not app.exception
+    shown = html_text(app)
+    assert 'What to do next' in [h.value for h in app.subheader]
+    assert '<span>Fake AI summary.</span>' in shown and 'title="Written by AI (claude · fake)' in shown
+    assert '<div class="im-step-who">Alice Chen · in progress</div>' in shown          # who, under the step
+    # The fake AI left out the branch that edits shop/cart.py: git puts it back, with its author.
+    assert '<span class="im-tok im-tok-branch">feat/2-coupon-codes</span>' in shown and '<span class="im-tok im-tok-file">shop/cart.py</span>' in shown
+    assert 'added from git' in ' '.join(w.value for w in app.warning)
+    assert len(no_real_summary_call) == 1 and '"relation": "same_files"' in no_real_summary_call[0]
+    app.run()                                       # a rerun with the same facts asks again for nothing
+    assert len(no_real_summary_call) == 1
+
+
 def test_an_edited_file_list_is_compared_without_asking_the_ai_again(app):
     button(app, 'Add Task').click().run()
     next(t for t in app.text_area if t.label == 'Describe the change').input('Gift notes').run()
@@ -99,3 +116,17 @@ def test_a_teammate_starting_or_merging_a_planned_task_is_announced_on_the_timel
     assert any('started T5 Email a receipt after payment' in t for t in toasts)
     app.run()
     assert not app.toast                       # announced once
+
+
+def test_branches_and_files_the_ai_left_bare_are_still_tags(app, monkeypatch):
+    import json
+    from impactmap import next_steps
+    text = "Agree on cart.py with feat/2-coupon-codes, and watch fix/4-login-timeout."
+    monkeypatch.setattr(next_steps, '_complete', lambda *a, **k: json.dumps(
+        {"headline": "Talk first.", "steps": [{"text": text, "refs": ["feat/2-coupon-codes"]}]}))
+    button(app, 'Add Task').click().run()
+    next(t for t in app.text_area if t.label == 'Describe the change').input('Gift notes').run()
+    button(app, 'Analyze').click().run()
+    shown = html_text(app)
+    assert ('Agree on <span class="im-tok im-tok-file">cart.py</span> with <span class="im-tok im-tok-branch">feat/2-coupon-codes</span>, '
+            'and watch <span class="im-tok im-tok-branch">fix/4-login-timeout</span>.') in shown

@@ -113,6 +113,41 @@ header[data-testid="stHeader"] { display: none; }
 .im-pill.im-same { background: #4a1d22; color: #fca5a5; }
 .im-pill.im-near { background: #4a3d0c; color: #fde047; }
 .im-source { margin-top: 4px; color: #7d8696; font-size: 12.5px; }
+/* "What to do next" (impactmap/next_steps.py), under the summary band and under Analyze. Made to be
+   read: one verdict line, then numbered sentences with room between them. Color is used for the
+   verdict only (red = talk to someone first, cyan = you can start, grey = no files yet); people and
+   status sit in a muted line under each sentence instead of inside it. */
+.im-next { margin-top: 0; padding: 16px 20px 14px; background: #151c28; border: 1px solid #253045;
+  border-radius: 10px; color: #e6edf3; }
+.im-next-head { display: flex; align-items: flex-start; gap: 8px; font-size: 18px; font-weight: 700;
+  line-height: 1.4; margin-bottom: 12px; }
+.im-next-icon { font: 400 22px/1.15 "Material Symbols Rounded"; flex: none; }
+.im-next-talk .im-next-icon { color: #f87171; }
+.im-next-ok .im-next-icon { color: #67d4f5; }
+.im-next-empty .im-next-icon { color: #8b95a7; }
+.im-steps { list-style: none; counter-reset: step; margin: 0; padding: 0; }
+.im-steps li { counter-increment: step; position: relative; padding: 10px 0 10px 36px;
+  border-top: 1px solid #222b3b; }
+.im-steps li::before { content: counter(step); position: absolute; left: 0; top: 10px; width: 24px;
+  height: 24px; border-radius: 50%; background: #253045; color: #cbd5e1; font-size: 13px; font-weight: 700;
+  display: flex; align-items: center; justify-content: center; }
+.im-step-text { font-size: 15.5px; line-height: 1.65; color: #e6edf3; }
+.im-step-who { margin-top: 2px; font-size: 13px; color: #8b95a7; }
+.im-step-who span { display: inline-block; width: 18px; }
+/* Code inside a sentence (files, branches, other code): inline, as wide as its text,
+   monospace on a tint (as strong as GitHub's inline code), with a little space on both sides. A long path may break anywhere instead of
+   jumping whole to the next line; a broken tag keeps its tint on both lines.
+   Files are blue; branches are purple and start with a branch mark, so they differ by shape too.
+   Classes start with im-tok- because .im-file is the affected-files table cell (display: flex). */
+.im-tok { display: inline; white-space: normal; word-break: break-all; overflow-wrap: anywhere;
+  font: 500 .9em ui-monospace, SFMono-Regular, Menlo, monospace; padding: .1em .4em; margin: 0 .25em;
+  border-radius: 4px;
+  background: rgba(110, 118, 129, .4); color: #e6edf3;
+  box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.im-tok-file { background: rgba(56, 139, 253, .28); color: #b6dcff; }
+.im-tok-branch { background: rgba(163, 113, 247, .32); color: #e2d2ff; }
+.im-tok-branch::before { content: "call_split"; font: 400 1.05em/1 "Material Symbols Rounded";
+  vertical-align: -.15em; margin-right: .2em; }
 /* The loading screen (UI_ref L3): over everything below the top bar until the first page is drawn. */
 .st-key-im_loading { position: fixed; top: 64px; left: 0; right: 0; bottom: 0; z-index: 999980;
   background: #0e121a; display: flex; flex-direction: column; align-items: center; justify-content: center;

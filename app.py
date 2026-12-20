@@ -1,5 +1,6 @@
 """Streamlit UI: describe a planned change, see which files and teammates it affects."""
 import hashlib
+import json
 import re
 from collections import Counter
 from datetime import date, datetime, timedelta
@@ -15,6 +16,7 @@ from impactmap import claims as claim_comments, diagram, github, identity, inten
 from impactmap import live, timeline
 from impactmap.timeline_board import timeline_board
 from impactmap.analyze import analyze, for_user, next_steps
+from impactmap.next_steps import build_facts, mark_code, rule_summary, summarize
 from impactmap.predictor import OffTopic, resolve_model, KEY_NAMES
 from impactmap.model_picker import model_picker
 from impactmap.team_diagram import team_diagram
@@ -750,6 +752,89 @@ def source_label():
     return f"other people's work on #{mine.issue} (no AI call)" if my_files else "nothing"
 
 
+def summary_model():
+    """(provider, model) that words the next steps, or (None, None) to word them by rules.
+
+    The model that predicted the files if it still has a key, else the one picked or configured.
+    Mock mode never calls a model.
+    """
+    if mock.enabled() or not available_providers:
+        return None, None
+    if report and report.provider in available_providers:
+        return report.provider, report.model
+    picked = st.session_state.get("model_picker", {}).get("provider")
+    try:
+        return resolve_model(picked if picked in available_providers else default_provider()[0])
+    except ValueError:
+        return None, None
+
+
+def what_next():
+    """The summary of what to do next, written once per set of facts and kept in this session."""
+    issue, comment_id = claimable_issue()
+    edited = intent.get("files") is not None
+    facts = build_facts(mine, my_files, hits, cards,
+                        files_from="your edited list" if edited else f"from {source_label()}",
+                        claim_issue=issue["number"] if issue else 0, claimed=bool(comment_id))
+    empty = next_steps(report) if report and report.empty else ()
+    provider, model = summary_model()
+    key = hashlib.sha256(json.dumps([facts, provider, model], sort_keys=True).encode()).hexdigest()
+    kept = st.session_state.setdefault("next_steps", {})
+    if key not in kept:
+        if provider:
+            with st.spinner("Asking the AI to sum up what to do next..."):
+                kept[key] = summarize(facts, provider, model, empty_steps=empty)
+        else:
+            kept[key] = rule_summary(facts, empty)
+    return facts, kept[key]
+
+
+def next_steps_panel():
+    """"What to do next": a headline and numbered steps, right under the analysis result."""
+    facts, summary = what_next()
+    by_ref = {c["ref"]: c for c in facts["collisions"]}
+
+    paths = set(facts["task"]["files"]) | {f for c in facts["collisions"] for f in c["files"]}
+    # Every teammate's branch, not only the colliding ones: the AI may name any of them.
+    branch_names = {c.branch for c in cards if c.branch} | {r for r in by_ref if not r.startswith("#")}
+    # The text is escaped before tags are found, so compare with escaped names.
+    branches = {escape(b) for b in branch_names}
+    files = {escape(n) for p in paths for n in (p, PurePosixPath(p).name)}
+
+    def code(m):                     # files, branches and other code each get their own tag
+        inner = m.group(1)
+        kind = "branch" if inner in branches else "file" if inner in files else "code"
+        # im-tok-*: the affected-files table already uses .im-file (display: flex, a line of its own).
+        return f'<span class="im-tok im-tok-{kind}">{inner}</span>'
+
+    def words(text):                 # AI or rule text: shown literally, branches, files and `code` as tags
+        # Tagged again when shown, so a branch or file the text left bare (or a summary kept from
+        # before) is still a tag.
+        text, _ = mark_code(text, paths, branch_names)
+        return re.sub(r"`([^`]+)`", code, escape(text))
+
+    def who(refs):                   # "ann · in progress   ben · PR open", from git, under the sentence
+        people = [f"{escape(by_ref[r]['who'])} · {escape(by_ref[r]['status'])}" for r in refs if r in by_ref]
+        return f'<div class="im-step-who">{"<span></span>".join(people)}</div>' if people else ""
+
+    items = "".join(f'<li><div class="im-step-text">{words(s.text)}</div>{who(s.refs)}</li>'
+                    for s in summary.steps)
+    # Who wrote it is on hover only (vv-chang: the visible line was noise); a fallback still warns below.
+    if summary.source == "ai":
+        source = f"Written by AI ({summary.provider} · {summary.model}) from git facts."
+    else:
+        source = "Written by rules from git facts" + (" (MOCK mode: AI not called)." if mock.enabled() else ".")
+    level = "empty" if not facts["task"]["files"] else "talk" if any(
+        c["relation"] != "imports" for c in facts["collisions"]) else "ok"
+    icon = {"talk": "forum", "ok": "check_circle", "empty": "help"}[level]
+    st.subheader("What to do next")      # a section heading, like "Who is working on what"
+    st.html(f'<div class="im-next im-next-{level}" title="{escape(source)}">'
+            f'<div class="im-next-head"><span class="im-next-icon">{icon}</span>'
+            f'<span>{words(summary.headline)}</span></div><ol class="im-steps">{items}</ol></div>')
+    for w in summary.warnings:
+        st.warning(w)
+
+
 def card_details(card, bar=None):
     """What a card is: its title, link, people, collision with my task, and files.
 
@@ -961,12 +1046,9 @@ def summary_bar(all_bars, roles):
         if st.button("Clear", icon=":material/close:", help="Remove your task from the timeline", key="clear_task"):
             del st.session_state["intention"]
             st.rerun()
+    next_steps_panel()
     for w in intent["warnings"] + (report.warnings if report else []):
         st.warning(w)
-    if report and report.empty:
-        st.error("**No affected files found.** The analysis did not pick any file, so there is "
-                 "nothing to compare with other people's work. Next steps:\n\n"
-                 + "\n".join(f"- {step}" for step in next_steps(report)))
 
 
 def teammates_news(done_items):
@@ -1041,6 +1123,10 @@ if view == "Timeline":
 
 
 done_loading()
+if view == "Analyze" and mine:
+    # Right under the Analyze button: the first thing seen once the analysis is done.
+    with st.container(key="im_next"):
+        next_steps_panel()
 st.subheader("Who is working on what")
 for w in team_warnings:
     st.warning(w)
@@ -1089,9 +1175,7 @@ def show_intention():
             st.warning(f"🟠 {diagram.work_label(other)} ({other.author}) {diagram.hit_text(level, shared)}. "
                        "Your change may break their code.")
     if report and report.empty:
-        st.error("**No affected files found.** The analysis did not pick any file, so there is "
-                 "nothing to compare with other people's work. Next steps:\n\n"
-                 + "\n".join(f"- {step}" for step in next_steps(report)))
+        st.error("**No affected files found.** See \"What to do next\" above.")
     elif not hits:
         st.success("Nobody else is working on these files or on files that import them.")
     if report and not report.empty and intent.get("files") is None:

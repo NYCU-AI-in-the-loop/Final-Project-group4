@@ -139,3 +139,26 @@ Treat the list as a starting point for "who should I talk to before I start", no
 change. Read the "worth checking" rows too, especially for a one-line description. Files the
 description does not mention (CI, config, package files) are often missed, so a missing row does not
 mean nobody else is working there.
+
+## Second AI step: "What to do next" (added 2026-12-20)
+
+Code: `impactmap/next_steps.py` (`SUMMARY_PROMPT`). It runs after the file prediction, with the same
+provider and model, once per set of facts.
+
+| | |
+|---|---|
+| Task | Facts from git → a one-sentence headline and up to 5 ordered steps |
+| Input | The task title (inside `<task>`, tags stripped, 300 chars), and as JSON: my files, where they came from, `claim` (`claim` or `update`; left out when there is nothing to claim, and the prompt then forbids the word), and each collision's ref, author, status, relation (`same_issue`, `same_files`, `imports`) and shared files |
+| Output | JSON: `headline`, `steps: [{text, refs}]` |
+| What it does **not** do | Find collisions or people. It only orders and words what git found |
+
+**Checks on the answer:** branch refs, file names and paths are put in backticks if the AI left them bare (issue refs like #24 stay plain; other code the AI wrote in backticks stays); a step whose refs, file names (bare or in backticks) or `#N` are not in the facts is dropped
+(with a warning); a headline that names one falls back to the rule headline; a `same_issue` or
+`same_files` collision no step names is added back by rule ("added from git"). Bad JSON, no usable
+step or an API error → the rule-written steps with a warning. Mock mode and no key → rules, no call.
+
+**Known gaps:** names in free text are not checked (the prompt says to use refs; the UI shows the
+author under each step from git). Claiming is steered by the prompt only, not checked: before
+`claim` was left out, Haiku told the user to claim an unclaimable task in 1 of 4 runs (PR #45
+review) and named the internal field in 2 of 6; after, 0 of 6, and 3 of 3 still said to claim
+when it could. Not evaluated with the real model yet: `evals/` has no cases for this step.
