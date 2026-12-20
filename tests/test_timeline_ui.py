@@ -344,20 +344,27 @@ def test_claim_dialog_lists_files_by_folder_suggests_more_and_posts_only_the_che
     button(app, 'Review & claim #30').click().run()
     assert not app.exception
     assert '>#30</a> Show the cart total' in html_text(app)
-    assert any(m.value == "**Files you'll touch** 1 of 1 selected" for m in app.markdown)
+    def selected(text):
+        return any(m.value == f"**Files you'll touch** :gray[{text} selected]" for m in app.markdown)
+    assert selected('1 of 1')
     assert any('`shop/`' == c.label for c in app.checkbox)                 # the folder row
-    suggested = app.get('button_group')[0]
-    # Files that import shop/cart.py come first, then files beside it; never one already listed.
-    # Shown by file name (the full path when two share a name).
-    assert suggested.options[:2] == ['web.py', 'test_cart.py'] and 'auth.py' in suggested.options
-    assert 'cart.py' not in suggested.options and len(suggested.options) <= 6
+    search = app.selectbox(key='claim:https://github.com/octo/shop:30:add')
+    # Suggested files come first in the search, marked: files that import shop/cart.py, then files
+    # beside it; never one already listed. Every other file of the repository follows.
+    assert search.options[:2] == ['shop/web.py   · suggested', 'tests/test_cart.py   · suggested']
+    assert 'shop/cart.py' not in search.options and 'README.md' in search.options
     first = 'shop/web.py'
-    suggested.set_value(first).run()                                        # click a suggestion: added, checked
-    assert any(m.value == "**Files you'll touch** 2 of 2 selected" for m in app.markdown)
+    search.set_value(first).run()
+    button(app, 'Add file').click().run()                                  # added, checked
+    assert selected('2 of 2')
     app.selectbox(key='claim:https://github.com/octo/shop:30:add').set_value('README.md').run()
     button(app, 'Add file').click().run()
     app.checkbox(key='claim:https://github.com/octo/shop:30:file:shop/cart.py').uncheck().run()
-    assert any(m.value == "**Files you'll touch** 2 of 3 selected" for m in app.markdown)
+    assert selected('2 of 3')
+    fold = next(b for b in app.button if b.key == 'claim:https://github.com/octo/shop:30:fold:shop/')
+    fold.click().run()                                                     # a folder collapses
+    assert not any(c.key == 'claim:https://github.com/octo/shop:30:file:shop/web.py' for c in app.checkbox)
+    next(b for b in app.button if b.key == 'claim:https://github.com/octo/shop:30:fold:shop/').click().run()
     app.checkbox(key=f'claim:https://github.com/octo/shop:30:folder:shop/').check().run()   # the folder checks all
     app.checkbox(key='claim:https://github.com/octo/shop:30:file:shop/cart.py').uncheck().run()
     button(app, 'Post comment & claim #30').click().run()

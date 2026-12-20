@@ -669,6 +669,9 @@ def overlap_labels(files, skip_issue):
     return found
 
 
+PREVIEW_FILES = 4      # files listed in the Claim dialog's short comment preview (A5)
+
+
 def file_checklist(scope, guess, badge="Also edited in", rows=None, note="", caption=""):
     """The files of a task as a checklist (UI_ref A5, A5_1); returns the checked ones.
 
@@ -698,8 +701,9 @@ def file_checklist(scope, guess, badge="Also edited in", rows=None, note="", cap
             st.session_state[check_key(path)] = True
 
     with st.container(horizontal=True, vertical_alignment="bottom"):
-        st.markdown(f"**Files** {len(files)} of {len(listed)} selected" if rows is not None
-                    else f"**Files you'll touch** {len(files)} of {len(listed)} selected")
+        st.markdown(("**Files**" if rows is not None else "**Files you'll touch**")
+                    + f" :gray[{len(files)} of {len(listed)} selected]", width="content")
+        st.space("stretch")
         if note:
             st.caption(note, width="content")
     if caption:
@@ -711,7 +715,12 @@ def file_checklist(scope, guess, badge="Also edited in", rows=None, note="", cap
     # A5: one row per folder (a band) and per file (indented under it), each row ruled off.
     # The rows are keyed im_ckfolder_* / im_ckrow_*, styled in layout.CSS.
     row_id = 0
-    with st.container(height=340, gap=None, key="im_checklist_" + re.sub(r"\W", "_", scope)):
+    folded_key = f"{scope}:folded"
+    folded = st.session_state.setdefault(folded_key, [])
+
+    def fold(folder):
+        folded.remove(folder) if folder in folded else folded.append(folder)
+    with st.container(height=400, gap=None, key="im_checklist_" + re.sub(r"\W", "_", scope)):
         if not listed:
             st.caption("No files yet: add the ones you'll edit below.")
         for folder, entries in file_tree.groups(listed):
@@ -725,10 +734,15 @@ def file_checklist(scope, guess, badge="Also edited in", rows=None, note="", cap
                         st.session_state[k] = st.session_state[folder_key]
                 row_id += 1
                 with st.container(horizontal=True, vertical_alignment="center", key=f"im_ckfolder_{row_id}"):
+                    st.button("", key=f"{scope}:fold:{folder}", type="tertiary", on_click=fold, args=(folder,),
+                              icon=":material/chevron_right:" if folder in folded else ":material/expand_more:",
+                              help="Show the files" if folder in folded else "Hide the files")
                     st.checkbox(md_code(folder), key=folder_key, on_change=toggle, width="content")
                     st.space("stretch")
                     st.caption(f"{sum(st.session_state[k] for k in keys)} / {len(keys)}", width="content")
             for (path, name), key in zip(entries, keys):
+                if folder in folded:
+                    break
                 row_id += 1
                 kind = "in" if folder else "top"
                 with st.container(horizontal=True, vertical_alignment="center", key=f"im_ckrow_{kind}_{row_id}"):
@@ -742,26 +756,22 @@ def file_checklist(scope, guess, badge="Also edited in", rows=None, note="", cap
     all_files = repo_scan.list_files(repo, base)
     worth = [r.path for r in report.rows if r.kind == "worth checking"] if report else []
     suggested = file_tree.suggestions(listed, worth, importers_of(repo, tuple(listed)), all_files)
-    suggest_key, add_key = f"{scope}:suggest", f"{scope}:add"
-
-    def add_suggested():
-        add(st.session_state.get(suggest_key))
-        st.session_state[suggest_key] = None
+    add_key = f"{scope}:add"
 
     def add_typed():
         add(st.session_state.get(add_key))
         st.session_state[add_key] = None
-    if suggested:
-        names = [PurePosixPath(f).name for f in suggested]
-        st.pills("Suggested: click to add", suggested, key=suggest_key, on_change=add_suggested,
-                 format_func=lambda f: f if names.count(PurePosixPath(f).name) > 1 else PurePosixPath(f).name,
-                 help="Files the AI marked worth checking, files that import yours, and files beside them.")
-    box, button = st.columns([5, 1], vertical_alignment="bottom")
-    box.selectbox("Add a file", [f for f in all_files if f not in listed], index=None, key=add_key,
-                  accept_new_options=True, label_visibility="collapsed",
-                  placeholder="Add a file: type to search, e.g. " + (all_files[0] if all_files else "src/app.py"),
-                  help="Type to search the repository's files, or type a new path and press Enter.")
-    button.button("Add file", on_click=add_typed, width="stretch", disabled=not st.session_state.get(add_key))
+    # The search lists suggested files first (marked), then every other file of the repository.
+    others = [f for f in all_files if f not in listed and f not in suggested]
+    with st.container(horizontal=True, vertical_alignment="center", key="im_ck_add"):
+        st.selectbox("Add a file", suggested + others, index=None, key=add_key, accept_new_options=True,
+                     label_visibility="collapsed",
+                     format_func=lambda f: f"{f}   · suggested" if f in suggested else f,
+                     placeholder="Add a file, e.g. " + ((suggested or all_files or ["src/app.py"])[0]),
+                     help="Type to search the repository's files, or type a new path and press Enter. "
+                          "Suggested first: files the AI marked worth checking, files that import yours, "
+                          "and files beside them.")
+        st.button("Add file", on_click=add_typed, disabled=not st.session_state.get(add_key))
     return files
 
 
@@ -807,7 +817,7 @@ def claim_dialog(issue, files_guess, comment_id=0):
         return
     scope = f"claim:{repo_input}:{n}"
     body_box = st.container(key="im_claim_body")
-    left, right = body_box.columns([3, 2], gap="large")
+    left, right = body_box.columns([2.05, 1])
     with left:
         # Every file offered stays in the list; unchecking leaves it out of the claim.
         if report and report.source not in ("ai", "mock") and not intent.get("files"):
@@ -832,9 +842,14 @@ def claim_dialog(issue, files_guess, comment_id=0):
             st.markdown("**Comment preview**", width="content")
             st.space("stretch")
             st.html(copy_text_button(body), unsafe_allow_javascript=True, width="content")
-        with st.container(border=True, height=300, key="claim_preview"):
-            # As GitHub will show it; the hidden data comment is left out.
-            st.markdown(claim_comments.MARKER_RE.sub("", body).strip())
+        # A5: the comment in short, as it reads on the issue; Copy markdown copies all of it.
+        shown = files[:PREVIEW_FILES]
+        st.html('<div class="im-preview"><b>Impact Map: ' + escape(me) + ' is starting work on this issue</b>'
+                f'<p>Expected to touch {len(files)} file{"s" if len(files) != 1 else ""}:</p><ul>'
+                + "".join(f"<li><code>{escape(f)}</code></li>" for f in shown) + "</ul>"
+                + (f'<p class="im-more">…and {len(files) - len(shown)} more</p>' if len(files) > len(shown) else "")
+                + "".join(f'<p class="im-overlap">Possible overlap: {escape(label)} ({escape(author)})</p>'
+                          for label, author, _ in overlaps) + "</div>")
         sched = my_schedule(date.today(), files)
         unfinished = {t.id: t.title for t in plan_tasks if sched["status"].get(t.id) != "done" and t.id != f"#{n}"}
         after = st.multiselect("After", list(unfinished), default=[a for a in sched["after"] if a in unfinished],

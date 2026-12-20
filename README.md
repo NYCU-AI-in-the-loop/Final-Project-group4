@@ -17,9 +17,10 @@ For an issue, the files come from its branch or claim comment if it has one (no 
 the AI predicts them from the issue. The AI picks likely files from the file list, then reads their
 code and keeps as "predicted" the ones the change will modify; the rest are listed as "worth
 checking" and do not count as collisions. **Review & claim #12** shows the files grouped by folder:
-uncheck the ones you won't edit (a folder's box checks or unchecks all of it), click a suggested file
-to add it (files the AI marked worth checking, files that import yours, files beside them), or search
-the repository's files in **Add a file** (a path not in the repository yet can be typed too). Next to
+uncheck the ones you won't edit (a folder's box checks or unchecks all of it, its arrow hides it), and
+search the repository's files in **Add a file**: suggested files come first (files the AI marked worth
+checking, files that import yours, files beside them), and a path not in the repository yet can be
+typed too. Next to
 it: who else edits those files, the exact comment as GitHub will show it (**Copy markdown**), the
 tasks it comes **After**, and **Assign me**. Nothing is posted before **Post comment & claim #12**
 (and you are assigned unless you unchecked it); other people's Impact Map then show it as a planned task. On your own claim,

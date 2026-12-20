@@ -34,23 +34,39 @@ header[data-testid="stHeader"] { display: none; }
 /* The name takes only the room it needs. */
 .st-key-im_header [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:first-child {
   flex: 0 0 auto; width: auto; min-width: 0; margin-right: 2.5rem; }
-/* The Claim dialog (UI_ref A5). Its own title becomes a small label above the issue's title. */
+/* The Claim dialog (UI_ref A5). Its own title becomes a small label above the issue's title. The
+   dialog's content has 24px padding at the sides: header, body and footer reach past it to its edges,
+   so their rules run across the whole dialog, and the column rule runs from one to the other. */
+[role="dialog"]:has(.st-key-im_claim_head) > h2 { padding: 24px 28px 0; }
 [role="dialog"]:has(.st-key-im_claim_head) > h2 p { font-size: 13px; font-weight: 600; letter-spacing: 0.06em;
   text-transform: uppercase; color: #9aa4b2; }
-[role="dialog"]:has(.st-key-im_claim_head) > h2 { padding-bottom: 0; }
-.st-key-im_claim_head { margin-top: -14px; padding-bottom: 18px; border-bottom: 1px solid #262d3a; }
-.im-claim-title { font-size: 22px; font-weight: 700; line-height: 1.35; color: #e6edf3; }
+[data-testid="stLayoutWrapper"]:has(> .st-key-im_claim_head),
+[data-testid="stLayoutWrapper"]:has(> .st-key-im_claim_body),
+[data-testid="stLayoutWrapper"]:has(> .st-key-im_claim_foot) { margin-left: -24px; margin-right: -24px;
+  width: calc(100% + 48px) !important; max-width: none; }
+.st-key-im_claim_head { margin-top: -8px; padding: 0 28px 22px;
+  border-bottom: 1px solid #262d3a; }
+.im-claim-title { font-size: 23px; font-weight: 700; line-height: 1.35; color: #e6edf3; }
 .im-claim-title a { color: #67d4f5; text-decoration: none; }
-.st-key-im_claim_body { padding-top: 6px; }
+.st-key-im_claim_body { margin-top: -16px; }
+.st-key-im_claim_body > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"] { gap: 0; }
 .st-key-im_claim_body > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"]
-  > [data-testid="stColumn"]:last-child {
-  border-left: 1px solid #262d3a; padding-left: 28px; }
-.st-key-im_claim_foot, .st-key-im_edit_foot { padding-top: 18px; border-top: 1px solid #262d3a; gap: 12px; }
+  > [data-testid="stColumn"] { padding: 22px 28px 22px; }
+.st-key-im_claim_body > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"]
+  > [data-testid="stColumn"]:last-child { border-left: 1px solid #262d3a; }
+.st-key-im_claim_foot { margin: -16px 0 -24px; padding: 18px 28px; gap: 12px;
+  border-top: 1px solid #262d3a; }
+.st-key-im_edit_foot { padding-top: 18px; border-top: 1px solid #262d3a; gap: 12px; }
 .st-key-im_claim_foot button, .st-key-im_edit_foot button { height: 44px; padding: 0 20px; }
-/* The comment preview: paths in plain monospace, as on GitHub, not Streamlit's green code. */
-.st-key-claim_preview code { color: #e6edf3; background: transparent; padding: 0; }
-/* Suggested files wrap onto more lines instead of scrolling sideways out of sight. */
-[role="dialog"] [role="radiogroup"][aria-label^="Suggested"] { flex-wrap: wrap; overflow: visible; }
+/* The comment in short (A5). */
+.im-preview { border: 1px solid #262d3a; border-radius: 10px; background: #0f141c; padding: 16px 16px 12px;
+  font-size: 14px; line-height: 1.5; color: #e6edf3; }
+.im-preview p { margin: 8px 0 6px; }
+.im-preview ul { margin: 0 0 4px; padding-left: 18px; }
+.im-preview li { margin: 2px 0; }
+.im-preview code { font-size: 12.5px; color: #c9d1d9; background: transparent; overflow-wrap: anywhere; }
+.im-preview .im-more { color: #9aa4b2; }
+.im-preview .im-overlap { color: #f87171; }
 /* A file checklist (Claim, Edit file list): ruled rows, folders on a band, files indented under them. */
 [class*="st-key-im_checklist_"] { padding: 0 !important; }
 [class*="st-key-im_ckfolder_"], [class*="st-key-im_ckrow_"] { min-height: 44px; padding: 0 14px;
