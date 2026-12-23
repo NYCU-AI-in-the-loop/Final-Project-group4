@@ -14,4 +14,5 @@ Led by: [name]
 - [ ] Tests added or updated, and all tests pass locally (and in CI, if we have it)
 - [ ] Prompt changed? Before/after results from our prompt test suite are below
 - Other checks (manual tries, screenshots):
+- Not tested, and why: [scenarios you did not check, e.g. live model, Windows, several open PRs; or "none"]
 
