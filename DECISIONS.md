@@ -35,6 +35,10 @@
 **What:** In the walking skeleton (`docs/walking_skeleton.md`, merged PR #7) the AI step was faked with `IMPACTMAP_MOCK=1` in the real model's JSON format, and we cut file contents: the AI saw only file paths and the README.
 **Why:** The pieces could be connected and run end to end without an API key or a secret filter; file contents came later: the secret filter first (#9), then docs (#11) and code (#27).
 
+## 2026-11-24 — Code steward: kiki for PR #9
+**What:** kiki was code steward for PR #9 (bbbguji, secrets filtered before repo content goes to the LLM): asked for a scope note in the PR description (the PR only adds `safety.py` and applies it to the README; it sends no new file content yet), then approved and merged it on 2026-11-24. The approval itself had no written comment.
+**Handoff:** bbbguji added the Scope section to the description on 2026-12-01, after the merge.
+
 ## 2026-11-24 — Settings under the title, no sidebar
 **What:** The repo, name, base-branch and day-window inputs move from the sidebar to the main page, between the title caption and the description box (repo on its own row, the other three side by side).
 **Why:** After an analysis, opening or closing the sidebar lagged for a long time, probably because the browser has to lay out the large results (table and graph) again at the new width. Without a sidebar there is nothing to toggle, and the settings sit next to the description, so first-time reviewers don't miss them.
@@ -124,6 +128,10 @@
 ## 2026-12-01 — Merge day (filled in afterwards; steward: bbbguji)
 **Plan:** not written before the session; reconstructed on 2026-12-02 from the PR record (`docs/merge_day.md`). Open that evening: #28 team board (kiki), #31 steward log (kiki), #33 no-result state (vv-chang), #32 multi-repo evaluation (bbbguji), #34 steward log (hansliao2015). Order: the large feature first (#28), then the small docs PR on the same file (#31), the fix touching `app.py` (#33), the evaluation (#32), the last docs PR (#34).
 **Outcome (2026-12-01, 18:56–21:55 Taipei):** merged #28, #31, #33, #32, #34; closed none. Conflicts when updating with `main`: #28 in `DECISIONS.md`, `Prompt.md`, `README.md`, `app.py` (kept both sides; "worth checking" rows from the code check not counted as collisions); #32 in `Prompt.md` (kept both entries). Tests: 89 passed on #28 and #32, 91 on #33. Fresh-clone test: not done that evening. Left for after CP2: #35 (#22, opened after the session), issues #18, #29, #30.
+
+## 2026-12-01 — Code steward: kiki for PR #34
+**What:** kiki was code steward for PR #34 (hansliao2015, steward entries for #13 and #15; docs only): approved it on 2026-12-01 without a written comment and merged it.
+**Handoff:** none.
 
 ## 2026-12-01 — Code steward: bbbguji for PR #28
 **What:** bbbguji was code steward for PR #28 (kiki0518, team diagram): requested changes (an issue already taken by a teammate was shown as mine with no collision; every rerun re-read git, ~3 s), then re-checked the revision (89 tests passed, reruns 0.09 s), tried it in the browser with the real API, approved and merged it.
