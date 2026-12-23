@@ -1,0 +1,97 @@
+{
+ "repo": "https://github.com/modelcontextprotocol/typescript-sdk",
+ "note": "Pick replay cases for the multi-repo evaluation (v2) and write evals/cases_v2/<owner>__<name>.json.\n\n    python -m evals.select_cases benbjohnson/litestream L\n    python -m evals.select_cases NYCU-AI-in-the-loop/Final-Project-group4 O --all\n    python -m evals.select_cases fastapi/full-stack-fastapi-template F --before 2026-07-01\n    python -m evals.select_cases honojs/hono H --overlap 7          # writes evals/cases_conflict/\n\nRule, fixed before any model run (2026-11-30):\n- PRs merged 2026-07-01 .. 2026-11-29 into the default branch (after the models' training data;\n  --all: every merged PR, for our own repository, created 2026-09).\n- Skipped: bot authors, reverts, releases and dependency bumps; PRs that change only tests, CI or\n  docs; PRs whose merge commit does not hold the whole PR (rebase merges).\n- Expected answer: existing files the PR modified (git status M), without docs, lock files\n  (incl. go.sum) and generated client code; at least one file, at most 20.\n- Prediction runs on the merge commit's first parent (main just before the merge).\n- Description: if the PR closes exactly one issue, that issue's title + cleaned body (written before\n  the code); otherwise the PR title + cleaned body. At least 120 characters (an issue that is too\n  short falls back to the PR), cut at 3,000.\n- `names_truth`: the description names an answer file (path or file name). Kept, reported apart.\n- Strata by answer files: 1 x2, 2-3 x3, 4-6 x3, 7-20 x2; newest first, issue-described PRs first\n  within a stratum. --all keeps every eligible PR.\n- Gitmoji titles for tests, config, dependencies, moves, CI and typos are skipped (same as the\n  hold-out rule).\n- --before (fastapi only, added 2026-12-01 after its window gave 3 PRs, two already in the hold-out\n  set): PRs merged before that date instead, so the model may have seen them (a memory check).\n  Development and hold-out commits may be picked; `used_before` says which set they were in.\n- --overlap N (conflict replay, added 2026-12-12): same window and skips, no strata. Only PRs that,\n  when opened, shared an answer file with an active in-flight PR (opened at most 90 days earlier,\n  still open, later merged); N per repository, issue-described first, newest first. Written to\n  evals/cases_conflict/. These cases measure missed warnings; false alarms come from the other\n  in-flight PRs of the same cases (see evals/conflict_replay.py).",
+ "cases": [
+  {
+   "id": "M1",
+   "kind": "replay (9 files, issue)",
+   "pr": 2449,
+   "replay": "350f91691d",
+   "merged": "2026-11-18",
+   "stratum": "7-20",
+   "answer_files": 9,
+   "described_by": "issue",
+   "names_truth": false,
+   "used_before": null,
+   "description": "[v2] Should raise error at build time if zod outputSchema is not consistent with the structuredContent type\n\n### What happened?\nI created a tool that outputs a structured content like:\n```\n  server.registerTool(\n    'ping',\n    {\n      description: 'Returns a string pong with a timestamp',\n      outputSchema: z.object({data: z.string()}) // <---- Wrong return type, should be simply z.string()!\n    },\n    async () => {\n      const str = `Pong at ${new Date()}`\n      return {\n        content: [{ type: 'text', text: str }], // It seems to be added automatically by the library, but typescript complains if only structuredContent is present\n        structuredContent: str\n      };\n    }\n  );\n```\nUsing only static analysis, we can directly see that this won't work, since `outputSchema` expects an object but `structuredContent` outputs a string… and indeed, at runtime this produces an error. Yet, I'd love this kind of error to be catched at build time, with a proper Typescript error.\n### What did you expect?\nAn error.\n### Code to reproduce\n```TypeScript\n  server.registerTool(\n    'ping',\n    {\n      description: 'Returns a string pong with a timestamp',\n      outputSchema: z.object({data: z.string()}) // <---- Wrong return type, should be simply z.string()!\n    },\n    async () => {\n      const str = `Pong at ${new Date()}`\n      return {\n        content: [{ type: 'text', text: str }], // It seems to be added automatically by the library, but typescript complains if only structuredContent is present\n        structuredContent: str\n      };\n    }\n  );\n```\n### SDK version\n2.0.0\n### Area\nServer"
+  },
+  {
+   "id": "M2",
+   "kind": "replay (2 files, issue)",
+   "pr": 2877,
+   "replay": "b415e60bdf",
+   "merged": "2026-10-26",
+   "stratum": "2-3",
+   "answer_files": 2,
+   "described_by": "issue",
+   "names_truth": true,
+   "used_before": null,
+   "description": "Unconditional `prompt=consent` (when `offline_access` in scope) blocks OAuth in Entra tenants with user consent disabled + admin consent granted\n\n## Symptom\n`packages/client/src/client/auth.ts`, in `startAuthorization`:\n```js\nif (scope?.split(' ').includes('offline_access')) {\n    authorizationUrl.searchParams.append('prompt', 'consent');\n}\n```\nIn enterprise Entra tenants where:\n- User consent is disabled (Microsoft's recommended default)\n- Admin consent granted tenant-wide for the app (AllPrincipals OAuth2PermissionGrant present)\n`prompt=consent` bypasses the existing admin grants and forces Entra to show the consent screen. Non-admin users hit `AADSTS90095: Admin consent is required` on every reconnect.  Unrecoverable, since the admin already consented. Approving the resulting admin-consent request does not change tenant state; the next connect triggers another same consent request.\nVerified in our tenant against a Microsoft-hosted MCP server (WorkIQ Mail Tool): manually removing `&prompt=consent` from the SDK-generated authorize URL and continuing the flow returns tokens immediately, no consent screen. Grants are respected; the SDK-added parameter is the sole blocker.\n## Repro\nCline (using this SDK): blocks with AADSTS90095:\n```\nhttps://login.microsoftonline.com/organizations/oauth2/v2.0/authorize\n  ?response_type=code\n  &client_id=<redacted>\n  &redirect_uri=http://127.0.0.1:1456/mcp/oauth/callback\n  &scope=<resource>/.default+openid+profile+offline_access\n  &prompt=consent   ← added by SDK, sole blocker\n  &resource=<resource>\n```\nThe `&prompt=consent` in this URL is what the SDK code shown above appends.  Removing it manually (per the Symptom section above) returns tokens with no consent screen - confirming it as the sole blocker.\n## Fix\nDrop the unconditional add.\n**Spec basis:**  OIDC Core §11's `prompt=consent` obligation is on the authorization server, not the client.  §11 notes that `prompt=consent` \"can be used\" by the AS - not required to be sent by the client.  #681 introduced the client-side add as a defensive measure; the underlying spec doesn't ask for it.\n**Precedent:** Azure CLI, VS Code, and other established OAuth clients requesting `offline_access` against Entra don't force the `prompt=consent` parameter client-side and operate correctly in the same enterprise-tenant configuration where this SDK currently breaks.\nDownstream clients that want to force re-consent for a specific high-risk flow can add the parameter themselves at the call site.\n## Impact\nBlocks every non-admin end-user in enterprise Entra tenants for any MCP server the client OAuths against.\n## Related:\n- anthropics/claude-code#94804 (client-side symptom report; wrong repo for the fix)\n- #1958 (open PR; only de-dupes the parameter, still emits it every time)\n- #681 (original PR that introduced this behavior)"
+  },
+  {
+   "id": "M3",
+   "kind": "replay (5 files, issue)",
+   "pr": 3002,
+   "replay": "895007fe72",
+   "merged": "2026-10-23",
+   "stratum": "4-6",
+   "answer_files": 5,
+   "described_by": "issue",
+   "names_truth": false,
+   "used_before": null,
+   "description": "Stateless 405 response omits the Allow header\n\n`createMcpHandler` (legacy stateless fallback) answers non-`POST` requests with `405` but no `Allow` header, which [RFC 9110 §15.5.6](https://www.rfc-editor.org/rfc/rfc9110#section-15.5.6) requires.\n`WebStandardStreamableHTTPServerTransport.handleUnsupportedRequest()` already sets it (`Allow: GET, POST, DELETE`).\n**Expected:** `Allow: POST` on the stateless `405`.\n`@modelcontextprotocol/server` 2.3.1, Node 24.19.0"
+  },
+  {
+   "id": "M4",
+   "kind": "replay (2 files, issue)",
+   "pr": 3084,
+   "replay": "10c26b00cb",
+   "merged": "2026-10-23",
+   "stratum": "2-3",
+   "answer_files": 2,
+   "described_by": "issue",
+   "names_truth": true,
+   "used_before": null,
+   "description": "use of @hono/node-server v1 results in GHSA-rmxm-3fg6-px4f\n\nGiven all packages are currently dependent on `@hono/node-server@^1.19.9` ([here](https://github.com/modelcontextprotocol/typescript-sdk/blob/9bc40e903fde15534ec06ff4c1347d47000dbe16/pnpm-workspace.yaml#L43)) they're pulling in a version that has https://github.com/honojs/node-server/security/advisories/GHSA-rmxm-3fg6-px4f\nIs there a plan to move up to `@hono/node-server@^2`?  https://github.com/honojs/node-server/releases/tag/v2.0.0 suggests the only breaking changes are dropping Node v18 support (which already seems to be true for the packages in this repo) and the removal of a \"vercel adapter\" (sic) (and I can't find any trace of that being used in this repo)"
+  },
+  {
+   "id": "M5",
+   "kind": "replay (3 files, issue)",
+   "pr": 3081,
+   "replay": "5820f796a4",
+   "merged": "2026-10-23",
+   "stratum": "2-3",
+   "answer_files": 3,
+   "described_by": "issue",
+   "names_truth": false,
+   "used_before": null,
+   "description": "[v2] outputSchema whose root is a $ref (zod .meta({ id })) is taken for a non-object: on 2025 connections an object result is wrapped as { result }\n\nThe following is AI-written (Claude Opus 5.5). It found this while serving an API's operations as MCP tools, reduced it to the repro below, and checked it on the versions named.\n### Versions\n`@modelcontextprotocol/server` 2.3.1 and `@modelcontextprotocol/client` 2.3.1 (latest), zod 4.6.7, Node 26.11.1. `isProvablyObjectShapedRoot` on `main` is unchanged since 2.3.1.\n### What happens\nzod 4 writes a named schema (`z.object({...}).meta({ id: \"Note\" })`) with its root as a same-document `$ref`: `{\"$ref\":\"#/$defs/Note\",\"$defs\":{\"Note\":{\"type\":\"object\",...}}}`. As a tool's `outputSchema`, that root is taken for a non-object. On a 2025-11-25 connection the SDK advertises it wrapped as `{type:\"object\", properties:{result:…}}` and returns the tool's object result as `{\"result\":{...}}`. The same schema written inline is not wrapped, and neither is either schema on 2026-07-28. A raw 2025-06-18 session gets the same wrap.\n`standardSchemaToJsonSchema(schema, \"output\")` adds `type: \"object\"` only when `isProvablyObjectShapedRoot` holds, and that does not follow `$ref` (its doc comment says so). `rev2025Codec` then wraps every root whose `type` is not `\"object\"`. It is not zod-specific: `fromJsonSchema({ $ref: \"#/$defs/Note\", $defs })` is wrapped too, while `fromJsonSchema({ type: \"object\", $ref: \"#/$defs/Note\", $defs })` is not.\n### Repro\n`package.json`:\n```json\n{ \"type\": \"module\", \"dependencies\": { \"@modelcontextprotocol/server\": \"2.3.1\", \"@modelcontextprotocol/client\": \"2.3.1\", \"zod\": \"4.6.7\" } }\n```\n`repro.mjs`:\n```js\nimport { McpServer, createMcpHandler } from \"@modelcontextprotocol/server\";\nimport { Client, StreamableHTTPClientTransport } from \"@modelcontextprotocol/client\";\nimport { z } from \"zod\";\n// The same object schema twice: once named (zod writes its root as {\"$ref\":\"#/$defs/Note\"}), once inline.\nconst named = z.object({ id: z.string(), body: z.string() }).meta({ id: \"Note\" });\nconst inline = z.object({ id: z.string(), body: z.string() });\nconst handler = createMcpHandler(() => {\n\tconst server = new McpServer({ name: \"repro\", version: \"1.0.0\" });\n\tconst answer = async () => ({ content: [], structuredContent: { id: \"n1\", body: \"hello\" } });\n\tserver.registerTool(\"named\", { outputSchema: named }, answer);\n\tserver.registerTool(\"inline\", { outputSchema: inline }, answer);\n\treturn server;\n});\nconst fetch = (url, init) => handler.fetch(new Request(url, init));\nfor (const mode of [{ pin: \"2026-07-28\" }, \"legacy\"]) {\n\tconst client = new Client({ name: \"repro\", version: \"1.0.0\" }, { versionNegotiation: { mode } });\n\tawait client.connect(new StreamableHTTPClientTransport(new URL(\"http://repro.test/mcp\"), { fetch }));\n\tconst { tools } = await client.listTools();\n\tfor (const name of [\"named\", \"inline\"]) {\n\t\tconst result = await client.callTool({ name, arguments: {} });\n\t\tconsole.log(`${client.getNegotiatedProtocol"
+  },
+  {
+   "id": "M6",
+   "kind": "replay (3 files, issue)",
+   "pr": 3057,
+   "replay": "c05225a636",
+   "merged": "2026-10-20",
+   "stratum": "2-3",
+   "answer_files": 3,
+   "described_by": "issue",
+   "names_truth": false,
+   "used_before": null,
+   "description": "v2: preserve forwarded notification params and support modern low-level serving\n\n## Problem\nIn v2 (`@modelcontextprotocol/server` 2.3.1), a gateway can serve requests through the public SDK but cannot faithfully forward change notifications to modern clients. There is also no public way to bind a manually connected `Server` to the modern protocol revision that its transport has classified.\n### Notification params are discarded\n```ts\nimport { createMcpHandler, InMemoryServerEventBus, Server } from '@modelcontextprotocol/server';\nconst bus = new InMemoryServerEventBus();\nconst handler = createMcpHandler(\n  () => new Server({ name: 'gateway', version: '1' }, {\n    capabilities: { tools: { listChanged: true } }\n  }),\n  { bus }\n);\n// Serve handler.fetch, and open a 2026-07-28 subscriptions/listen stream\n// with notifications: { toolsListChanged: true }.\nbus.publish({ kind: 'tools_list_changed' });\n```\n`ServerEvent` carries only the event kind (and a URI for resource updates). There is nowhere to put a forwarded notification's `_meta` or extension params. The listen router reconstructs the notification, so only its locally stamped subscription ID reaches the client. Direct stdio serving preserves the original fields. Gateways need to preserve custom metadata and extension params while replacing the upstream subscription ID with the downstream subscription ID.\n### A classified modern request is rejected before dispatch\n```ts\nimport {\n  Server, PerRequestHTTPServerTransport, classifyInboundRequest,\n  PROTOCOL_VERSION_META_KEY, CLIENT_INFO_META_KEY, CLIENT_CAPABILITIES_META_KEY\n} from '@modelcontextprotocol/server';\nconst version = '2026-07-28';\nconst body = {\n  jsonrpc: '2.0', id: 1, method: 'tools/list',\n  params: { _meta: {\n    [PROTOCOL_VERSION_META_KEY]: version,\n    [CLIENT_INFO_META_KEY]: { name: 'client', version: '1' },\n    [CLIENT_CAPABILITIES_META_KEY]: {}\n  } }\n};\nconst route = classifyInboundRequest({\n  httpMethod: 'POST', protocolVersionHeader: version,\n  mcpMethodHeader: body.method, body\n});\nif (route.kind !== 'modern') throw new Error('Expected modern');\nconst server = new Server({ name: 'gateway', version: '1' }, {\n  supportedProtocolVersions: [version], capabilities: { tools: {} }\n});\nserver.setRequestHandler('tools/list', () => ({ tools: [] }));\nconst transport = new PerRequestHTTPServerTransport({ classification: route.classification });\nawait server.connect(transport);\nconst response = await transport.handleMessage(route.message);\nconsole.log(response.status, await response.json());\nawait server.close();\n```\nExpected: the handler runs and returns tools. Actual: HTTP 400 / `-32022`, with both `supported` and `requested` naming `2026-07-28`. The error callback reports that the instance serves `2025-11-25`. The high-level serving paths set the negotiated revision through package-internal machinery, which a consumer of the documented low-level building blocks cannot use.\nA small fix could retain typed params on `ServerEvent` and provide "
+  },
+  {
+   "id": "M7",
+   "kind": "replay (1 files, issue)",
+   "pr": 3005,
+   "replay": "b381559edc",
+   "merged": "2026-10-12",
+   "stratum": "1",
+   "answer_files": 1,
+   "described_by": "issue",
+   "names_truth": false,
+   "used_before": null,
+   "description": "[v2] Resource update({ title }) leaves list response titles unchanged\n\n### What happened?\nCalling `update({ title: 'New title' })` on a registered resource or resource template changes the handle's `title`, but subsequent list requests still return the original title. This reproduces with the client's response cache bypassed.\nFor a server that updates a document's display title after registration, a client fetching the resource list continues to receive the old title.\n| Value after `update({ title: 'New title' })` | Actual |\n| --- | --- |\n| `resource.title` | `New title` |\n| `resources/list` entry's `title` | `Old title` |\n| `template.title` | `New title` |\n| `resources/templates/list` entry's `title` | `Old title` |\nIf the registration config has no initial title, the updated title is missing from the list response instead. I found this through source inspection and a minimal SDK reproduction; this is not a production incident report.\n### What did you expect?\nAfter `update({ title: 'New title' })`, the corresponding entry in `resources/list` or `resources/templates/list` should have `title: 'New title'`, consistent with the registered handle.\n### Code to reproduce\nOn the source checkout below, run `pnpm install --frozen-lockfile`, save this as `test/integration/test/resourceTitle.issue-repro.test.ts`, then run:\n```sh\npnpm --filter @modelcontextprotocol/test-integration exec vitest run test/resourceTitle.issue-repro.test.ts\n```\n```ts\nimport { Client, InMemoryTransport } from '@modelcontextprotocol/client';\nimport { McpServer, ResourceTemplate } from '@modelcontextprotocol/server';\nimport { expect, test } from 'vitest';\ntest('updated resource titles reach list responses', async () => {\n    const server = new McpServer({ name: 'repro', version: '1' });\n    const client = new Client({ name: 'repro-client', version: '1' });\n    const resource = server.registerResource('config', 'config://app', { title: 'Old title' },\n        async uri => ({ contents: [{ uri: uri.href, text: 'config' }] }));\n    const template = server.registerResource('docs', new ResourceTemplate('docs://{id}', { list: undefined }),\n        { title: 'Old title' }, async uri => ({ contents: [{ uri: uri.href, text: 'doc' }] }));\n    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();\n    await server.connect(serverTransport);\n    await client.connect(clientTransport);\n    try {\n        resource.update({ title: 'New title' });\n        template.update({ title: 'New title' });\n        const { resources } = await client.listResources(undefined, { cacheMode: 'bypass' });\n        const { resourceTemplates } = await client.listResourceTemplates(undefined, { cacheMode: 'bypass' });\n        console.log({ handleTitle: resource.title, listedTitle: resources[0]?.title,\n            templateHandleTitle: template.title, listedTemplateTitle: resourceTemplates[0]?.title });\n        expect.soft(resources[0]?.title).toBe('New title');\n        expect.soft(resourceTemplates[0]?"
+  }
+ ]
+}

@@ -1,0 +1,97 @@
+{
+ "repo": "https://github.com/honojs/hono",
+ "note": "Pick replay cases for the multi-repo evaluation (v2) and write evals/cases_v2/<owner>__<name>.json.\n\n    python -m evals.select_cases benbjohnson/litestream L\n    python -m evals.select_cases NYCU-AI-in-the-loop/Final-Project-group4 O --all\n    python -m evals.select_cases fastapi/full-stack-fastapi-template F --before 2026-07-01\n    python -m evals.select_cases honojs/hono H --overlap 7          # writes evals/cases_conflict/\n\nRule, fixed before any model run (2026-11-30):\n- PRs merged 2026-07-01 .. 2026-11-29 into the default branch (after the models' training data;\n  --all: every merged PR, for our own repository, created 2026-09).\n- Skipped: bot authors, reverts, releases and dependency bumps; PRs that change only tests, CI or\n  docs; PRs whose merge commit does not hold the whole PR (rebase merges).\n- Expected answer: existing files the PR modified (git status M), without docs, lock files\n  (incl. go.sum) and generated client code; at least one file, at most 20.\n- Prediction runs on the merge commit's first parent (main just before the merge).\n- Description: if the PR closes exactly one issue, that issue's title + cleaned body (written before\n  the code); otherwise the PR title + cleaned body. At least 120 characters (an issue that is too\n  short falls back to the PR), cut at 3,000.\n- `names_truth`: the description names an answer file (path or file name). Kept, reported apart.\n- Strata by answer files: 1 x2, 2-3 x3, 4-6 x3, 7-20 x2; newest first, issue-described PRs first\n  within a stratum. --all keeps every eligible PR.\n- Gitmoji titles for tests, config, dependencies, moves, CI and typos are skipped (same as the\n  hold-out rule).\n- --before (fastapi only, added 2026-12-01 after its window gave 3 PRs, two already in the hold-out\n  set): PRs merged before that date instead, so the model may have seen them (a memory check).\n  Development and hold-out commits may be picked; `used_before` says which set they were in.\n- --overlap N (conflict replay, added 2026-12-12): same window and skips, no strata. Only PRs that,\n  when opened, shared an answer file with an active in-flight PR (opened at most 90 days earlier,\n  still open, later merged); N per repository, issue-described first, newest first. Written to\n  evals/cases_conflict/. These cases measure missed warnings; false alarms come from the other\n  in-flight PRs of the same cases (see evals/conflict_replay.py).",
+ "cases": [
+  {
+   "id": "H1",
+   "kind": "replay (2 files, issue)",
+   "pr": 5652,
+   "replay": "fd7a3305af",
+   "merged": "2026-11-18",
+   "stratum": "2-3",
+   "answer_files": 2,
+   "described_by": "issue",
+   "names_truth": true,
+   "used_before": null,
+   "description": "parse() accepts a standalone double quote as an empty cookie value\n\n### What version of Hono are you using?\n4.13.18\n### What runtime/platform is your app running on? (with version if possible)\nNode.js\n### What steps can reproduce the bug?\nThe bug occurs in the `parse()` function in `src/utils/cookie.ts`.\nWhen parsing a cookie value consisting of a single double quote (`\"`),\nthe function incorrectly treats it as a quoted value because both\n`startsWith('\"')` and `endsWith('\"')` return `true`.\nIt then removes the first and last characters using `slice(1, -1)`,\nconverting the standalone quote into an empty string. Since the empty\nstring passes `validCookieValueRegEx`, the malformed cookie is accepted.\n**Code to reproduce:**\n``` ts\nimport { parse } from 'hono/utils/cookie'\nconsole.log(parse('foo=\"\"'))     // { foo: '' }\nconsole.log(parse('foo=\"bar\"'))  // { foo: 'bar' }\nconsole.log(parse('foo=bar\"'))   // {}\nconsole.log(parse('foo=\"bar'))   // {}\nconsole.log(parse('foo=\"'))      // Actual: { foo: '' }\n```\nThe last input, `foo=\"`, reproduces the bug.\n### What is the expected behavior?\nA standalone double quote should be rejected as an invalid cookie value.\nIt should not be converted into an empty string.\n``` ts\nparse('foo=\"') // Expected: {}\n```\nValid empty quoted values should continue to work:\n``` ts\nparse('foo=\"\"') // Expected: { foo: '' }\n```\n### What do you see instead?\nThe parser accepts the standalone double quote as an empty cookie value:\n``` ts\nparse('foo=\"') // Actual: { foo: '' }\n```\nThis happens because the quote-stripping condition does not verify that\nthe value contains at least two characters before removing the enclosing\nquotes.\n### Additional information\nAccording to [RFC 6265, Section\n4.1.1](https://datatracker.ietf.org/doc/html/rfc6265#section-4.1.1), a\nquoted cookie value must have an opening and closing double quote:\n``` abnf\ncookie-value = *cookie-octet / ( DQUOTE *cookie-octet DQUOTE )\n```\nA standalone double quote does not satisfy either alternative.\nA minimal fix would be to check that the value has at least two\ncharacters before stripping quotes:\n``` ts\nif (\n  cookieValue.length >= 2 &&\n  cookieValue.startsWith('\"') &&\n  cookieValue.endsWith('\"')\n) {\n  cookieValue = cookieValue.slice(1, -1)\n}\n```\nThis preserves valid empty quoted values while preventing a standalone\nquote from being accepted as an empty cookie value.\nI can send PR if you want to fix this"
+  },
+  {
+   "id": "H2",
+   "kind": "replay (3 files, issue)",
+   "pr": 5639,
+   "replay": "9995a384d9",
+   "merged": "2026-11-16",
+   "stratum": "2-3",
+   "answer_files": 3,
+   "described_by": "issue",
+   "names_truth": true,
+   "used_before": null,
+   "description": "`hono/jwt` rejects tokens whose header `typ` is not `\"JWT\"` (e.g. RFC 9068 `at+jwt` access tokens)\n\n### What version of Hono are you using?\n4.13.17 (also reproduced on main at 61f7c59e5024)\n### What runtime/platform is your app running on? (with version if possible)\nNode.js v26.13.0\n### What steps can reproduce the bug?\n`verify()` (as well as `verifyWithJwks()` and the `hono/jwt` / `hono/jwk` middlewares) rejects any token whose JOSE header includes a `typ` value other than `\"JWT\"`. OAuth 2.0 JWT access tokens conforming to [RFC 9068 Section 2.1](https://datatracker.ietf.org/doc/html/rfc9068#section-2.1) use `typ: \"at+jwt\"` (or `\"application/at+jwt\"`), and RFC 7519 Section 5.1 also allows case-insensitive `\"jwt\"`.\n```js\nimport { Hono } from 'hono'\nimport { jwt, verify } from 'hono/jwt'\nimport { createHmac } from 'node:crypto'\nconst secret = 'shared-secret'\nconst b64u = (o) => Buffer.from(JSON.stringify(o)).toString('base64url')\nconst mk = (header, payload) => {\n  const data = `${b64u(header)}.${b64u(payload)}`\n  return `${data}.${createHmac('sha256', secret).update(data).digest('base64url')}`\n}\nconst now = Math.floor(Date.now() / 1000)\nconst token = mk({ alg: 'HS256', typ: 'at+jwt' }, { sub: 'alice', exp: now + 3600 })\ntry {\n  await verify(token, secret, 'HS256')\n} catch (err) {\n  console.log(`${err.name}: ${err.message}`)\n}\nconst app = new Hono()\napp.use('/api/*', jwt({ secret, alg: 'HS256' }))\napp.get('/api/me', (c) => c.json({ ok: true }))\nconst res = await app.request('/api/me', { headers: { Authorization: `Bearer ${token}` } })\nconsole.log('HTTP status:', res.status)\n```\nRun with `node repro.mjs`.\n### What is the expected behavior?\n`verify()` verifies the signature and returns the payload `{ sub: 'alice', exp: ... }`, and the `jwt()` middleware responds with HTTP `200`, matching how tokens without `typ` or with `typ: \"JWT\"` are handled.\n### What do you see instead?\n```text\nJwtHeaderInvalid: jwt header is invalid: {\"alg\":\"HS256\",\"typ\":\"at+jwt\"}\nHTTP status: 401\n```\n### Additional information\nIn `src/utils/jwt/jwt.ts`, `isTokenHeader` checks `(!('typ' in objWithAlg) || objWithAlg.typ === 'JWT')`, which rejects any other `typ` value before signature verification in both `verify` and `verifyWithJwks`.\nCredit: https://ucsbplse.github.io/"
+  },
+  {
+   "id": "H3",
+   "kind": "replay (2 files, issue)",
+   "pr": 5638,
+   "replay": "c49a32dd97",
+   "merged": "2026-11-16",
+   "stratum": "2-3",
+   "answer_files": 2,
+   "described_by": "issue",
+   "names_truth": false,
+   "used_before": null,
+   "description": "`hono/jsx/dom`: an `ErrorBoundary` that shows its fallback breaks when its parent re-renders\n\n### What version of Hono are you using?\n4.13.18 (same result on 4.13.7 and on `main` at f6fbaf0)\n### What runtime/platform is your app running on? (with version if possible)\n`hono/jsx/dom` on Node.js 22.22.2 with happy-dom 21.0.4. jsdom 31.0.0 gives the same output. I haven't tried a browser.\n### What steps can reproduce the bug?\nRender an `ErrorBoundary` whose child throws, so the fallback shows. Then re-render the component that renders the boundary, for example by setting its state. The child still throws.\nThe script below does this for one boundary, then for a list with one boundary per row: it removes the first row, then reorders the rest. Each case also runs with nothing throwing, as a control.\n```js\n// node repro.mjs   (deps: hono, happy-dom)\nimport { Window } from 'happy-dom'\nimport { jsx, render, useState, ErrorBoundary } from 'hono/jsx/dom'\nglobalThis.document = new Window().document\nprocess.on('unhandledRejection', (e) => console.log(`  unhandled rejection: ${e}`))\nconst tick = () => new Promise((r) => setTimeout(r, 10))\nconst Row = ({ label, fail }) => {\n  if (fail) throw new Error(`boom ${label}`)\n  return jsx('li', {}, label)\n}\nconst boundary = (label, fail, key) =>\n  jsx(ErrorBoundary, { key, fallback: jsx('li', {}, `caught ${label}`) }, jsx(Row, { label, fail }))\n// 1. One boundary; its parent re-renders.\nasync function single(fail) {\n  console.log(`\\n# single boundary, ${fail ? 'child throws' : 'control (nothing throws)'}`)\n  let setCount\n  const App = () => {\n    const [count, set] = useState(0)\n    setCount = set\n    return jsx('ul', {}, jsx('li', {}, `count ${count}`), boundary('x', fail))\n  }\n  const root = document.createElement('div')\n  render(jsx(App, {}), root)\n  console.log(`  initial    ${root.innerHTML}`)\n  for (const n of [1, 2]) {\n    setCount(n)\n    await tick()\n    console.log(`  count=${n}    ${root.innerHTML}`)\n  }\n}\n// 2. A list with one boundary per row; remove the first row, then reorder.\nasync function list(keyed, fail) {\n  console.log(`\\n# list, ${keyed ? 'keyed' : 'unkeyed'}, ${fail ? '\"b\" throws' : 'control (nothing throws)'}`)\n  let setItems\n  const App = () => {\n    const [items, set] = useState(['a', 'b', 'c'])\n    setItems = set\n    return jsx('ul', {}, items.map((item) => boundary(item, fail && item === 'b', keyed ? item : undefined)))\n  }\n  const root = document.createElement('div')\n  render(jsx(App, {}), root)\n  console.log(`  [a,b,c]    ${root.innerHTML}`)\n  for (const items of [['b', 'c'], ['c', 'b']]) {\n    setItems(items)\n    await tick()\n    console.log(`  [${items}]      ${root.innerHTML}`)\n  }\n}\nawait single(false)\nawait single(true)\nfor (const keyed of [false, true]) {\n  await list(keyed, false)\n  await list(keyed, true)\n}\n```\n### What is the expected behavior?\nEach step should look like a first render of the same state: one fallback element where the child throws, everything else updated, and no er"
+  },
+  {
+   "id": "H4",
+   "kind": "replay (5 files, issue)",
+   "pr": 5594,
+   "replay": "6e8fbe1866",
+   "merged": "2026-11-16",
+   "stratum": "4-6",
+   "answer_files": 5,
+   "described_by": "issue",
+   "names_truth": true,
+   "used_before": null,
+   "description": "Async function component returning null, false, or a number fails to render\n\n### What version of Hono are you using?\n4.13.13 (also reproducible on `main` at 5ca49b07 and on v4.12.0)\n### What runtime/platform is your app running on? (with version if possible)\nNode.js v26.7.0 (runtime independent)\n### What steps can reproduce the bug?\nAn async function component that returns `null` (or `false`, `undefined`, or a number) breaks rendering.\n```tsx\nimport { Hono } from 'hono'\nconst app = new Hono()\nconst Maybe = async ({ show }: { show: boolean }) => (show ? <p>hi</p> : null)\napp.get('/', (c) => c.html(<div><Maybe show={false} /></div>))\nexport default app\n```\nWith streaming:\n```tsx\nimport { Suspense, renderToReadableStream } from 'hono/jsx/streaming'\nconst stream = renderToReadableStream(\n  <Suspense fallback={<p>loading</p>}>\n    <Maybe show={false} />\n  </Suspense>\n)\n```\n### What is the expected behavior?\n`<div></div>`, the same as a sync component that returns `null`. In the Suspense case, the fallback should be replaced with empty content.\n### What do you see instead?\n- `c.html(...)` responds with `500 Internal Server Error`:\n  - `null` / `undefined`: `TypeError: Cannot read properties of null (reading 'callbacks')` / `(reading 'isEscaped')`\n  - `false` / a number: `TypeError: str.search is not a function`\n- With `<Suspense>` + `renderToReadableStream`, the output stays at `<template id=\"H:0\"></template><p>loading</p>` and an unhandled promise rejection is raised.\n### Additional information\n`resolveFunctionComponentResult` in `src/jsx/base.ts` returns resolved values that are not a string, an array, or a `JSXNode` as they are, and `stringBufferToString` in `src/utils/html.ts` then fails on them. The sync path (`JSXFunctionNode#toStringToBuffer`) already skips boolean/nullish results and stringifies numbers. #5179 handled arrays here, but not these values."
+  },
+  {
+   "id": "H5",
+   "kind": "replay (3 files, issue)",
+   "pr": 5615,
+   "replay": "eb754bd5ef",
+   "merged": "2026-11-05",
+   "stratum": "2-3",
+   "answer_files": 3,
+   "described_by": "issue",
+   "names_truth": false,
+   "used_before": null,
+   "description": "`hono/jsx`: ref objects are rendered as `ref=\"[object Object]\"` in SSR\n\n### What version of Hono are you using?\n4.13.13 (also reproduced on main at `33622444`)\n### What runtime/platform is your app running on? (with version if possible)\nNode.js 24. It is server-side rendering, so it should not depend on the runtime.\n### What steps can reproduce the bug?\nWhen a ref created with `useRef()` is passed to an element and rendered on the server, `ref` is output as an attribute.\n```tsx\nconst App = () => {\n  const ref = useRef(null)\n  return <a ref={ref} href='/'>x</a>\n}\nconsole.log((<App />).toString())\n```\nA function ref (`ref={(el) => {}}`) is not output.\n### What is the expected behavior?\n`<a href=\"/\">x</a>`. Same as React, refs should not appear in the server HTML.\n### What do you see instead?\n`<a ref=\"[object Object]\" href=\"/\">x</a>`\n### Additional information\n- For function values, only `on*` and `ref` are ignored. But an object value is turned into a string as is.\n- A possible fix with tests: https://github.com/ashunar0/hono/commit/e23132fa2a548231990ccd84cab5587295eb4e0e . It skips `ref` like `children`, whatever the value type is."
+  },
+  {
+   "id": "H6",
+   "kind": "replay (2 files, issue)",
+   "pr": 5611,
+   "replay": "456fe46354",
+   "merged": "2026-11-04",
+   "stratum": "2-3",
+   "answer_files": 2,
+   "described_by": "issue",
+   "names_truth": true,
+   "used_before": null,
+   "description": "CookieConstraint type still matches `__Secure-` / `__Host-` case-sensitively\n\n### What version of Hono are you using?\n`main` (c0fd46eb, after #5608)\n### What runtime/platform is your app running on? (with version if possible)\nAny. This is a TypeScript type issue.\n### What steps can reproduce the bug?\nFollow-up to #5581. #5608 made the runtime prefix checks case-insensitive, but the `CookieConstraint` type in `src/utils/cookie.ts` still uses case-sensitive template literals (`` Name extends `__Secure-${string}` ``), so lowercase/mixed-case prefixes skip the type constraints:\n```ts\nimport { serialize } from 'hono/utils/cookie'\nserialize('__secure-sid', 'v', { path: '/' }) // no type error, throws at runtime\nserialize('__host-sid', 'v', { secure: true, path: '/', domain: 'example.com' }) // no type error, throws at runtime\n```\n### What is the expected behavior?\nA type error, the same as for `__Secure-sid` / `__Host-sid`.\n### What do you see instead?\nIt type-checks, then throws `__Secure- Cookie must have Secure attributes` / `__Host- Cookie must not have Domain attributes`.\n### Additional information\nPossible fix: match on `Lowercase<Name>` (`` Lowercase<Name> extends `__secure-${string}` ``, etc.). I have it with `@ts-expect-error` tests here: https://github.com/amuif/hono/compare/main...amuif:hono:fix/cookie-prefix-type-case-insensitive"
+  },
+  {
+   "id": "H7",
+   "kind": "replay (2 files, issue)",
+   "pr": 5607,
+   "replay": "846e95259b",
+   "merged": "2026-11-04",
+   "stratum": "2-3",
+   "answer_files": 2,
+   "described_by": "issue",
+   "names_truth": true,
+   "used_before": null,
+   "description": "req.query(key) matches across query separators inside the requested key\n\n### What version of Hono are you using?\n4.13.14; current main 17ad0e21f5a91c939eeafa3df05793a8ea60f016\n### What runtime/platform is your app running on? (with version if possible)\nNode.js v24.22.1 on Windows\n### What steps can reproduce the bug?\nFrom current `main` (`17ad0e21f5a91c939eeafa3df05793a8ea60f016`), run this public-API probe (the test import below is from `src/utils`):\n```ts\nimport { Hono } from '../hono'\nconst app = new Hono()\napp.get('/', (c) => c.json({\n  amp: c.req.query('a&b') ?? null,\n  equals: c.req.query('a=b') ?? null,\n  ampMany: c.req.queries('a&b') ?? null,\n  equalsMany: c.req.queries('a=b') ?? null,\n  all: c.req.query(),\n}))\nfor (const url of ['/?a&b=3', '/?a=b=3', '/?a%26b=3', '/?a%3Db=3']) {\n  console.log(url, await (await app.request(url)).json())\n}\n```\nThe encoded URLs are controls where `a&b` or `a=b` really is one key.\n### What is the expected behavior?\nFor `/?a&b=3`, `c.req.query('a&b')` should be absent, because the query has separate `a` and `b` keys. For `/?a=b=3`, `c.req.query('a=b')` should also be absent, because the query has one `a` key whose value is `b=3`. This should agree with `c.req.queries(key)`, `c.req.query()`, and `URLSearchParams.get(key)`. The encoded controls should return `3` for their respective keys.\n### What do you see instead?\n`/?a&b=3`: `query('a&b')` returns `3`, while `queries('a&b')` is undefined and `query()` returns `{ a: '', b: '3' }`.\n`/?a=b=3`: `query('a=b')` returns `3`, while `queries('a=b')` is undefined and `query()` returns `{ a: 'b=3' }`.\n`/?a%26b=3` and `/?a%3Db=3` correctly return `3` for the encoded key.\n### Additional information\nThe single-key fast path in `src/utils/url.ts` searches for the literal key substring after `?` or `&` and checks only the character after the requested key. It does not reject an unescaped `&` or `=` inside the requested key, so it can match across query syntax. This is distinct from the encoded duplicate-order behavior discussed in #5580."
+  }
+ ]
+}

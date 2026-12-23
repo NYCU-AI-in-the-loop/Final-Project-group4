@@ -190,6 +190,50 @@ What this shows:
 - fastapi scores highest in every setup. That fits the model having seen it, but its cases also
   differ in description source and kind of app, so this does not prove recall from memory.
 
+## Conflict replay (outcome, 2026-12-15)
+
+Would the tool have warned a task, before coding, about a PR already in flight on the same files?
+For each replay case B (a merged PR), the in-flight work is every PR A still open when B was
+opened, opened at most 90 days earlier and later merged. A **real overlap** is a file both A and B
+changed; a **warning** is a file predicted as `edit` for B that A changed; a **real merge conflict**
+is one `git merge-tree` reports on A's and B's head commits. Setup: Haiku with the code check, two
+runs, the v2 cases plus 7 cases each from three more repositories, chosen by
+`select_cases --overlap 7` (PRs that shared a file with an active in-flight PR) before any model run.
+
+```bash
+python -m evals.select_cases honojs/hono H --overlap 7        # writes evals/cases_conflict/
+python -m evals.run_prompt_suite --provider claude --cases cases_conflict/honojs__hono.json --label conflict-hono-haiku-codecheck-run1
+python -m evals.conflict_replay pairs                          # needs gh and clones in repos/
+python -m evals.conflict_replay summary                        # the tables below
+```
+
+The 34 tasks with at least one real overlap (`evals/results/conflict-replay-pairs.json`, one row
+per task and in-flight PR; results `conflict-<repo>-haiku-codecheck-run<n>.md`):
+
+| Repository | Tasks | Warned (both runs) | Tasks with a real conflict (warned) |
+|---|---|---|---|
+| litestream | 9 | 9 | 6 (6) |
+| bottom | 1 | 1 | 1 (1) |
+| fastapi | 3 | 3 | 1 (1) |
+| simonw/llm | 7 | 7 | 1 (1) |
+| honojs/hono | 7 | 6 | 4 (3) |
+| modelcontextprotocol/typescript-sdk | 7 | 0 | 3 (0) |
+| **Total** | **34** | **26** | **16 (12)** |
+
+| Over both runs, 354 pairs | Impact Map | Warn about every open PR |
+|---|---|---|
+| Overlapping pairs warned | 102/158 (65%) | 158/158 |
+| Warnings that were real overlaps | 102/130 (**78%**) | 79/354 (**22%**) |
+| Real merge conflicts warned (pairs) | 40/68 (59%) | 68/68 |
+
+- **Misses.** 7 of the 8 missed tasks are typescript-sdk: its file list is over the analysis size
+  limit, so the AI is not called and keyword matching on paths picks the wrong files.
+- **What it does not show:** fewer conflicts. Nobody acted on these warnings; the descriptions are
+  issues and PRs, not what a user types; 34 conflicting pairs are fewer than the 50 our CP1 plan set.
+- **Not kept:** the raw prediction files (`.json`) of the three new repositories. The pairs file
+  and the `.md` results are the record; `pairs` needs them, so rerunning it calls the model again.
+  `pairs` reproduces the 177 pairs of the v2 repositories exactly from their kept `.json` results.
+
 ## Limits of this evaluation
 
 How a replay works: check out the commit before a merged PR, give the AI that version's file
@@ -208,4 +252,4 @@ compare its answer with the files the PR modified. What this cannot show:
 - **The hold-out set is used up.** It picked v6b; a later change needs new unseen cases.
 - Not covered: OpenAI models, JavaScript/Java and large repositories (over about 1,000 files the
   file list may not fit), users' own descriptions, and whether a warning prevents a real conflict
-  (two PRs open at once on the same files).
+  (the conflict replay above measures warnings, not prevention).
