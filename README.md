@@ -13,6 +13,66 @@ press **Analyze**. Your task is drawn as a bar of its own, and the bars that col
   **When you can start**: for each of your files, whose task it waits for and when that is due
   (from `PLAN.md` and git, not from the AI).
 
+### Setup and run
+
+You need Python 3.12 or newer, git, and internet access (a GitHub repository is cloned into
+`repos/`). No API key is needed to try it (mock mode below) or to run the tests.
+
+```bash
+git clone https://github.com/NYCU-AI-in-the-loop/Final-Project-group4.git
+cd Final-Project-group4
+python -m venv .venv
+source .venv/bin/activate          # Windows PowerShell: .venv\Scripts\Activate.ps1
+pip install -r requirements.txt    # or with uv: uv venv && uv pip install -r requirements.txt
+cp .env.example .env               # every setting the app reads, with comments
+```
+
+Then edit `.env` (it is gitignored: never commit it, and never put a key in the README or code).
+Set **one** of these:
+
+- `AI_PROVIDER=claude` and `ANTHROPIC_API_KEY=` followed by your Claude key, or
+- `AI_PROVIDER=openai` and `OPENAI_API_KEY=` followed by your OpenAI key, or
+- `IMPACTMAP_MOCK=1` to try it without a key: the AI step returns a fixed sample, everything else
+  uses real repository data.
+
+Where to get keys: [OpenAI / Claude selection](#openai--claude-selection). `GITHUB_TOKEN` is
+optional for public repositories ([GitHub token](#github-token)).
+
+```bash
+streamlit run app.py               # opens http://localhost:8501
+```
+
+On the start page, enter a GitHub URL such as `https://github.com/fastapi/full-stack-fastapi-template`
+and press **Next** (the token box can stay empty for a public repository). Or open the demo
+repository, a small local bookshop with teammates' work already in flight (no GitHub needed):
+
+```bash
+python demo/make_demo_repo.py      # creates repos/bookshop; run it again to reset the demo
+```
+
+and enter `repos/bookshop` on the start page. Other commands:
+
+```bash
+python -m impactmap.cli "Add password reset by email" [--repo URL_or_path] [--me login] [--exclude-email EMAIL]   # CLI
+python -m pytest -q tests          # tests: simulated AI replies, no key, no API charges
+python -m evals.run_prompt_suite --provider claude --label my-run   # prompt test suite (real model, paid, see evals/README.md)
+```
+
+The CLI's default repository is https://github.com/fastapi/full-stack-fastapi-template (Python
+backend + TS frontend, many open PRs from different authors). A GitHub URL is cloned into `repos/`
+and each **open PR** is fetched as `pr/<number>` and treated as a teammate's in-flight work; open
+issues and their claim comments are read from the GitHub API too (see [GitHub token](#github-token)).
+For a local path, run `git fetch` there first so teammates' branches are visible (no issues are
+shown then). The UI requires at least one configured model API key for non-mock analysis. The CLI
+retains keyword fallback when its selected provider has no key; API failures also fall
+back to clearly labeled keyword matching.
+Keyword matching only compares words of the description (3+ letters) with file paths: it reads no
+docs or code, so a change such as "Add password reset by email" can match no file at all. When
+no file is found, the UI and CLI say so and list next steps (reword with words from file or
+folder names, add an API key, check the repository) instead of showing an empty impact map.
+
+### How it works
+
 For an issue, the files come from its branch or claim comment if it has one (no AI call); otherwise
 the AI predicts them from the issue. The AI picks likely files from the file list, then reads their
 code and keeps as "predicted" the ones the change will modify; the rest are listed as "worth
@@ -78,32 +138,6 @@ login, so only exact matches are hidden automatically: commits whose author name
 that use your GitHub noreply email (`login@users.noreply.github.com` or `123+login@…`). Commits
 from your other emails count as a teammate's (the CLI takes them with `--exclude-email`). The base branch is `IMPACTMAP_BASE`
 or the repository's default branch; recent authors are those of the last 90 days.
-
-### Setup and run
-
-```bash
-uv venv && source .venv/bin/activate && uv pip install -r requirements.txt
-# Edit the existing .env; for a new checkout only: cp .env.example .env
-streamlit run app.py              # UI
-python -m impactmap.cli "Add password reset by email" [--repo URL_or_path] [--me login] [--exclude-email EMAIL]   # CLI
-python -m pytest -q tests         # tests
-python -m evals.run_prompt_suite --label my-run   # prompt test suite (real model, see evals/README.md)
-```
-
-Default repo: https://github.com/fastapi/full-stack-fastapi-template (Python backend + TS frontend,
-many open PRs from different authors). A GitHub URL is cloned into `repos/` and each **open PR**
-is fetched as `pr/<number>` and treated as a teammate's in-flight work; open issues and their
-claim comments are read from the GitHub API too (see [GitHub token](#github-token)). For a local
-path, run `git fetch` there first so teammates' branches are visible (no issues are shown then).
-The UI requires at least one configured model API key for non-mock analysis. The CLI
-retains keyword fallback when its selected provider has no key; API failures also fall
-back to clearly labeled keyword matching.
-Keyword matching only compares words of the description (3+ letters) with file paths: it reads no
-docs or code, so a change such as "Add password reset by email" can match no file at all. When
-no file is found, the UI and CLI say so and list next steps (reword with words from file or
-folder names, add an API key, check the repository) instead of showing an empty impact map.
-Run with `IMPACTMAP_MOCK=1` (e.g. `IMPACTMAP_MOCK=1 streamlit run app.py`, or put it in `.env`) to see
-the results page without an API key: the AI step returns a fixed sample, everything else uses real repository data.
 
 ### Merge notifications
 
