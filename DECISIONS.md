@@ -35,6 +35,10 @@
 **What:** In the walking skeleton (`docs/walking_skeleton.md`, merged PR #7) the AI step was faked with `IMPACTMAP_MOCK=1` in the real model's JSON format, and we cut file contents: the AI saw only file paths and the README.
 **Why:** The pieces could be connected and run end to end without an API key or a secret filter; file contents came later: the secret filter first (#9), then docs (#11) and code (#27).
 
+## 2026-11-24 — Code steward: kiki for PR #9
+**What:** kiki was code steward for PR #9 (bbbguji, secrets filtered before repo content goes to the LLM): asked for a scope note in the PR description (the PR only adds `safety.py` and applies it to the README; it sends no new file content yet), then approved and merged it on 2026-11-24. The approval itself had no written comment.
+**Handoff:** bbbguji added the Scope section to the description on 2026-12-01, after the merge.
+
 ## 2026-11-24 — Settings under the title, no sidebar
 **What:** The repo, name, base-branch and day-window inputs move from the sidebar to the main page, between the title caption and the description box (repo on its own row, the other three side by side).
 **Why:** After an analysis, opening or closing the sidebar lagged for a long time, probably because the browser has to lay out the large results (table and graph) again at the new width. Without a sidebar there is nothing to toggle, and the settings sit next to the description, so first-time reviewers don't miss them.
@@ -125,6 +129,10 @@
 **Plan:** not written before the session; reconstructed on 2026-12-02 from the PR record (`docs/merge_day.md`). Open that evening: #28 team board (kiki), #31 steward log (kiki), #33 no-result state (vv-chang), #32 multi-repo evaluation (bbbguji), #34 steward log (hansliao2015). Order: the large feature first (#28), then the small docs PR on the same file (#31), the fix touching `app.py` (#33), the evaluation (#32), the last docs PR (#34).
 **Outcome (2026-12-01, 18:56–21:55 Taipei):** merged #28, #31, #33, #32, #34; closed none. Conflicts when updating with `main`: #28 in `DECISIONS.md`, `Prompt.md`, `README.md`, `app.py` (kept both sides; "worth checking" rows from the code check not counted as collisions); #32 in `Prompt.md` (kept both entries). Tests: 89 passed on #28 and #32, 91 on #33. Fresh-clone test: not done that evening. Left for after CP2: #35 (#22, opened after the session), issues #18, #29, #30.
 
+## 2026-12-01 — Code steward: kiki for PR #34
+**What:** kiki was code steward for PR #34 (hansliao2015, steward entries for #13 and #15; docs only): approved it on 2026-12-01 without a written comment and merged it.
+**Handoff:** none.
+
 ## 2026-12-01 — Code steward: bbbguji for PR #28
 **What:** bbbguji was code steward for PR #28 (kiki0518, team diagram): requested changes (an issue already taken by a teammate was shown as mine with no collision; every rerun re-read git, ~3 s), then re-checked the revision (89 tests passed, reruns 0.09 s), tried it in the browser with the real API, approved and merged it.
 **Handoff:** a branch without a PR carries the git author name, so one's own branch could show as "taken"; resolved later by #35.
@@ -136,6 +144,10 @@
 ## 2026-12-01 — Own work: exact matches only, other emails picked by the user (issue #22)
 **What:** A commit or branch is the user's when its author name equals their GitHub login, its email is the login's noreply address, or its email is one they picked under **Also me** (suggestions marked "maybe you", never pre-selected). Recent edits are grouped by email, so two people with the same name stay apart. `analyze()` keeps everyone's commits and branches; `for_user()` applies the login and picked emails on every run, so changing them needs no new AI call. A line under the settings and above the list says what is hidden right now.
 **Why:** Commits carry a name and an email, never a login, and names are not unique; comparing the login with the name missed most people's own commits (Group 16, #14). Any automatic match is a guess the user cannot see, and a wrong one silently hides a teammate. Rejected: mapping emails to logins with the GitHub API (rate limits, no local paths; possible later as an option), the local `git config` identity (the user may enter another login), several logins as tags in the login field (the login is also who claims issues; field left to #30). Led by hansliao2015.
+
+## 2026-12-13 — Code steward: kiki for PR #35
+**What:** kiki was code steward for PR #35 (hansliao2015, own commits excluded by login or email, #22): read the diff and ran it on the demo repo (104 tests passed), then requested changes on 2026-12-02 (emails picked under "Also me" were lost after Clear, so the next analysis warned about the user's own commits again), with two non-blocking points (the login was not normalised when suggesting "maybe you" emails, and a very short login matched too many people; "Other checks" in the PR description looked empty). After hansliao2015 fixed the first two and replied that the checks were already in the description, approved it on 2026-12-13 and merged it. The approval had no written comment.
+**Handoff:** none left open; "Also me" was later removed (see 2026-12-20).
 
 ## 2026-12-15 — The team plan lives in PLAN.md, its status comes from git (Plan view)
 **What:** The Plan view reads the team's tasks from `PLAN.md` on the base branch, one section per task (owner as a GitHub login, start, end, and optionally branch, after, files, issue). Whether a task is not started, in progress or done is never written there: it comes from git (its branch exists, an open PR comes from it, or a merge commit on the base names it). A new task is typed as one sentence; the AI predicts its files (the same analysis as the Analysis view), and the steps (what can start now, what waits for whom) are computed from the plan and git, not by the AI. New tasks stay drafts in the browser session; only the local demo repository can commit them to PLAN.md, and nothing is posted to GitHub. Waiting is suggested, never forced.
@@ -172,6 +184,10 @@
 ## 2026-12-19 — A shared server opens GitHub URLs only
 **What:** With `IMPACTMAP_GITHUB_ONLY=1` the start page accepts only GitHub URLs; a folder path shows an error. Unset, a local path still opens.
 **Why:** On a deployed server a folder path opens that server's clones without asking GitHub, so a private repository one visitor opened with a token could be read by anyone. Rejected: dropping local paths everywhere (the bookshop demo and local testing use them). Led by bbbguji.
+
+## 2026-12-19 — Code steward: kiki for PR #44
+**What:** kiki was code steward for PR #44 (bbbguji, a shared server opens GitHub URLs only): checked that the start page and `?repo=` both go through `load_repo`, that a private repository's URL opened without access still fails on `git fetch`, and that the new test fails against main's `app.py` (197 tests passed). Requested one change (add `IMPACTMAP_GITHUB_ONLY` to the README's `.env` example with a line on when to set it), then approved the revision and merged it on 2026-12-19. The approval had no written comment.
+**Handoff:** the flag is off by default, so a new deployment is only protected if someone sets it to `1`.
 
 ## 2026-12-20 — PLAN.md moves to its own branch and follows GitHub issues
 **What:** `PLAN.md` now lives on `impactmap/plan`, a branch holding only that file, made from the base branch's `PLAN.md` the first time. The app syncs it with the open issues whenever it reads them and commits through the GitHub Contents API only when the text changed (retried on a teammate's commit in between). GitHub decides the facts: an assigned or claimed issue gets a `## #12` section, whose title and Owner follow GitHub, and a closed issue gets `**Closed:**`. People decide the dates: Start and End are never changed by the sync, End is optional (4 days without one), a new section starts on its claim's day and ends on its milestone's due date. Tasks written by hand keep their title and owner. The timeline ends a bar on its issue's closed day, else on its End, else after 4 days, and draws plan tasks nobody started. My own task's ends can be dragged; the days are saved with Claim. With a token, open pages poll the plan branch every 15 seconds, so a task one person adds appears for everyone. Without a token, or with `IMPACTMAP_PLAN_WRITE=0`, nothing is written.
