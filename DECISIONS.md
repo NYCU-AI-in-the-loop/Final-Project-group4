@@ -27,6 +27,10 @@
 ## 2026-11-23 — Code steward: kiki for PR #7
 **What:** kiki was code steward for PR #7 (hansliao2015, first Impact Map prototype), kiki's first review in this repo: approved it on 2026-11-23 and merged it a minute later. The approval had no written comment; one was added on 2026-12-01.
 
+## 2026-11-23 — Code steward: vv-chang for PR #8
+**What:** vv-chang was code steward for PR #8 (kiki0518, affected files table UI): approved it on 2026-11-23 with one non-blocking comment (consider whether the table design scales to future features) and merged it.
+**Handoff:** kiki answered on 2026-12-01: #28 makes the team board the main view and keeps this table as the detail panel for one's own change.
+
 ## 2026-11-23 — Walking skeleton: fake the AI, paths only
 **What:** In the walking skeleton (`docs/walking_skeleton.md`, merged PR #7) the AI step was faked with `IMPACTMAP_MOCK=1` in the real model's JSON format, and we cut file contents: the AI saw only file paths and the README.
 **Why:** The pieces could be connected and run end to end without an API key or a secret filter; file contents came later: the secret filter first (#9), then docs (#11) and code (#27).
@@ -38,6 +42,10 @@
 ## 2026-11-24 — Send root and sub-directory docs to the AI, not just the README
 **What:** `impactmap/context.py` sends README/AGENTS.md/CLAUDE.md/ARCHITECTURE.md/CONTRIBUTING.md from the root and one level down, cleaned and capped (4,000 chars each, 12,000 total), inside `<docs>` marked as data, not instructions.
 **Why:** Monorepos describe their layout in `backend/README.md`, `frontend/README.md`. Demo repo: 3 docs sent instead of 3,000 chars of the root README (2,731 → 4,293 input tokens). Led by bbbguji.
+
+## 2026-11-24 — Code steward: vv-chang for PR #11
+**What:** vv-chang was code steward for PR #11 (bbbguji, root and sub-directory docs sent to the AI): approved it on 2026-11-24 with one question (does the extra context improve file prediction enough to justify the extra tokens?) and merged it.
+**Handoff:** bbbguji measured the cost only (2,731 → 4,293 input tokens on the demo repo, about $0.0002 more per analysis with Haiku); accuracy with and without the sub-directory docs has not been compared.
 
 ## 2026-11-24 — Code steward: bbbguji for PR #10
 **What:** bbbguji was code steward for PR #10 (kiki, settings under the title): ran it locally in mock mode with pytest (41 passed), approved with one non-blocking suggestion (the long "Your name…" label wraps and misaligns the three inputs; shorten it and move the note into `help=`), and merged it.
@@ -61,6 +69,13 @@
 
 ## 2026-11-24 — Code steward: hansliao2015 for PR #15
 **What:** hansliao2015 was code steward for PR #15 (vv-chang, API key availability in the model dropdown): checked locally that with one key the other model shows "(Missing API key)" and cannot be selected, and with no key a "Missing API key" notice appears; 70 tests passed; approved and merged it.
+
+## 2026-11-25 — Code steward: vv-chang for PR #16
+**What:** vv-chang was code steward for PR #16 (kiki0518, AI involvement line in the PR template): approved it on 2026-11-25 with one suggestion (a field for untested scenarios and why, so reviewers see the risks) and merged it.
+**Handoff:** kiki agreed to add a "Not tested, and why" line in a follow-up PR; the template does not have it yet.
+
+## 2026-11-25 — Code steward: vv-chang for PR #23
+**What:** vv-chang was code steward for PR #23 (kiki0518, three AI usage rules rewritten so they can be checked from a PR): checked that the rules match the updated PR template, approved it on 2026-11-25 and merged it.
 
 ## 2026-11-26 — Git output is always read as UTF-8 (issue #21)
 **What:** `git()` decodes UTF-8 (`errors="replace"`) and runs git with `core.quotePath=false` and `i18n.logOutputEncoding=UTF-8`; the CLI prints `?` for characters its output encoding lacks.
@@ -90,9 +105,17 @@
 **What:** `evals/` runs 22 cases (5 typical, 7 edge, 10 replays of real demo-repo commits) on Claude and records pass/fail, precision and recall. The model's JSON is now read even with text around it.
 **Why:** Unit tests use fake model replies, so they never showed how the prompt behaves. Replays give recall 0.80–0.85 (CP1 threshold 0.6) but precision 0.32–0.36. Rejected: three prompt changes for precision (v2–v4 in `evals/README.md`): at best 0.45 precision, with lower recall or more invented paths; a missed file is worse than an extra warning. Led by bbbguji.
 
+## 2026-11-29 — Code steward: vv-chang for PR #25
+**What:** vv-chang was code steward for PR #25 (bbbguji, prompt test suite on the real model; JSON read with extra text): ran the tests (81 passed), checked the evaluation results against the table in the PR description, approved it on 2026-11-29 with one suggestion (add `--provider claude` to the example command, since `AI_PROVIDER` defaults to `openai` while the setup note uses `ANTHROPIC_API_KEY`) and merged it.
+**Handoff:** fixed by bbbguji in #27 (`evals/README.md` and `CLAUDE.md` now pass `--provider claude`).
+
 ## 2026-11-30 — Code check: the AI reads the code of the files it picked
 **What:** A second model call sends the code of the (up to 15) files picked from paths, through `safety.read_for_llm`, and the AI marks each `edit` or `check`. `check` files rank one risk level lower, and only `edit` files pull in the files that import them. The UI still shows both in one table (next PR).
 **Why:** Precision was 0.33, below the CP1 target of 0.6. On 8 hold-out replays never used for tuning, precision 0.80 and recall 0.81 (was 0.81). Rejected: `edit`/`check` in one call (0.72 / 0.65), confidence ≥ 0.5 (0.64 / 0.69), function names next to paths (no gain, so PR3 file cards are dropped). Cost: one more call, about 3–5 s, up to 50,000 characters of code. Recall drops to 0.59 with title-only descriptions (`evals/README.md`). Led by bbbguji.
+
+## 2026-11-30 — Code steward: vv-chang for PR #26
+**What:** vv-chang was code steward for PR #26 (bbbguji, CLAUDE.md and the prompt card): approved it on 2026-11-30 with one suggestion (PROMPT_CARD.md should say that without a key the UI disables Analyze, while the CLI and `predict()` fall back to keyword matching) and merged it.
+**Handoff:** fixed by bbbguji in #27 (PROMPT_CARD.md now describes both).
 
 ## 2026-12-01 — Evaluation on four repositories; default model unchanged
 **What:** Added 38 replay cases on litestream (Go), bottom (Rust), our repository and fastapi (as a "model may have seen it" control), described by linked issues where possible, and ran Haiku (paths only, code check) and Opus 5.5 (code check) twice each. The default model stays `claude-haiku-5-5`.
@@ -121,6 +144,10 @@
 ## 2026-12-15 — Code steward: bbbguji for PR #38
 **What:** bbbguji was code steward for PR #38 (hansliao2015, Plan view): requested changes (the demo could not be reset on Windows; a task was lost when two people added one at the same time; files from the previous task stayed after an AI error), then re-tested the fixes on Windows with real Haiku (136 tests passed), approved and merged it.
 **Handoff:** squash-merged tasks go back to "not started", and `PLAN.md` lines mixing names with and without backticks drop the ones without.
+
+## 2026-12-15 — Code steward: vv-chang for PR #37
+**What:** vv-chang was code steward for PR #37 (kiki0518, merge day worksheet and record): approved it on 2026-12-15 with three requested additions (Part 0 overlap column: #34 for #28, #32 for #33, #28 for #34, and which PRs #32's `DECISIONS.md` change overlaps with; the time range and test counts in the Part 4 outcome, to match DECISIONS.md; the status of #35 and #36, both merged, in the PR description) and merged it.
+**Handoff:** the three additions were not made before the merge; `docs/merge_day.md` still lacks them.
 
 ## 2026-12-15 — The Plan view also compares what branches really change
 **What:** A task now collides on its planned files plus the files its branch already changes; the extra ones are marked "not in its plan". Branches and open PRs that no unfinished task names are drawn too ("not in the plan"). They have no due date, so the page says "Check with zoe first" instead of making a task wait, and never calls their files free. When two tasks' branches already changed the same file, neither waits: both are told to agree who merges first. "Also me" is on both views and shares the same picks.
