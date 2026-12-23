@@ -5,7 +5,7 @@
 We will use Claude Code to generate an initial test skeleton for a new module, first-draft docstrings, API documentation, and test cases.
 
 - **Author understands the change:** Before requesting review, the author must check the box confirming that they have read every changed line and can explain it without AI assistance.
-- **Checks are reported:** Every PR must complete the "How I checked it" section, reporting test status, before/after prompt test results when prompts are changed, and any additional manual checks.
+- **Checks are reported:** Every PR must complete the "How I checked it" section, reporting test status, before/after prompt test results when prompts are changed, any additional manual checks, and what was not tested and why ("Not tested, and why"), so reviewers know where to look harder.
 
 ## Section 2
 

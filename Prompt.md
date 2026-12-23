@@ -573,3 +573,14 @@ Checked: 49 tests pass; headless AppTest in mock mode: submitting the form rende
 
 **Kept / changed:** _(author: fill in after reading every changed line)_
 **Checked:** 257 tests pass.
+
+---
+
+## 2026-12-23 — PR template: "Not tested, and why" `summary`
+
+**Who:** kiki0518 · **Tool / model:** Claude Code, Claude Opus 5.5 · branch `docs/pr-template-not-tested` · **Related:** issue #29 (suggested by vv-chang in the review of #16)
+
+1. 「剩下的 issue 能把他解掉嗎? #29：開一個 docs PR 改掉；#18：以「#27 已完成，剩下的情況列為已知限制」結案」→ AI added a `Not tested, and why:` line under "How I checked it" in `.github/PULL_REQUEST_TEMPLATE.md` and named it in `draft.md` next to the other required checks; closed #18 with a comment.
+
+**Kept / changed:** _(author: fill in after reading every changed line)_
+**Checked:** docs only, no tests run.
