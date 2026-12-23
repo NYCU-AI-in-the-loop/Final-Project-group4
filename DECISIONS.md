@@ -125,6 +125,10 @@
 **What:** vv-chang was code steward for PR #26 (bbbguji, CLAUDE.md and the prompt card): approved it on 2026-11-30 with one suggestion (PROMPT_CARD.md should say that without a key the UI disables Analyze, while the CLI and `predict()` fall back to keyword matching) and merged it.
 **Handoff:** fixed by bbbguji in #27 (PROMPT_CARD.md now describes both).
 
+## 2026-12-01 — Code steward: hansliao2015 for PR #27
+**What:** hansliao2015 was code steward for PR #27 (bbbguji, code check): ran the suite (86 passed), read `predictor.py` and `analyze.py`, and confirmed that a failed code check keeps the first AI answer with a warning; approved it with one suggestion (tell users near Analyze that file contents, up to 50k characters, are sent to the model) and merged it.
+**Handoff:** bbbguji agreed to add that notice in a follow-up PR.
+
 ## 2026-12-01 — Evaluation on four repositories; default model unchanged
 **What:** Added 38 replay cases on litestream (Go), bottom (Rust), our repository and fastapi (as a "model may have seen it" control), described by linked issues where possible, and ran Haiku (paths only, code check) and Opus 5.5 (code check) twice each. The default model stays `claude-haiku-5-5`.
 **Why:** The earlier sets used one repository and after-the-fact PR text. On the new repositories the code check gives precision 0.57 / recall 0.59 with Haiku and 0.54 / 0.77 with Opus, so neither meets the CP1 targets; Opus costs about 40x more per analysis (~$0.11). Whether to switch the model (or use Opus only for the code check) is left to a team discussion. Rejected for now: conflict-level evaluation (pairs of open PRs on the same files), listed as untested. Led by bbbguji.
@@ -177,13 +181,29 @@
 **What:** A task now collides on its planned files plus the files its branch already changes; the extra ones are marked "not in its plan". Branches and open PRs that no unfinished task names are drawn too ("not in the plan"). They have no due date, so the page says "Check with zoe first" instead of making a task wait, and never calls their files free. When two tasks' branches already changed the same file, neither waits: both are told to agree who merges first. "Also me" is on both views and shares the same picks.
 **Why:** The Plan view said "nobody else plans to change these files" while a teammate was changing them on a branch missing from PLAN.md, or outside their plan. Planned and real files are combined because real diffs alone miss work that has not started. Still only in the Analysis view: files that import yours, same-issue warnings, claimed issues without a branch, card details. Led by bbbguji.
 
+## 2026-12-15 — Code steward: hansliao2015 for PR #39
+**What:** hansliao2015 was code steward for PR #39 (bbbguji, Plan view compares what branches really change): ran the tests (149 passed, macOS), reviewed the changes with Claude Code, ran `in_flight_branches()` on our own repository (0.5 s), approved it with four non-blocking suggestions and merged it.
+**Handoff:** suggestions left as follow-ups: one commit on two branch names is drawn twice; `match_branches()` only strips `origin/`; the inner `started()` shadows a parameter; an extra blank line in this file.
+
 ## 2026-12-17 — Teammates waiting for a merge are told in a comment by a GitHub Action
 **What:** When a pull request is merged, `.github/workflows/notify-on-merge.yml` runs `impactmap/notify.py`, which comments on that pull request and @-mentions the owners of `PLAN.md` tasks that were waiting for it (a step of theirs had it as a blocker, or they list it under After). GitHub then notifies them, by email too if they have that on. Who waited is computed with the Plan view's own steps, before and after the merge, so the comment and the page agree; the AI plays no part. The toast on the Plan view stays for people who have the page open.
 **Why:** The toast only reaches someone who has the Plan view open at that moment. A comment reaches the person waiting wherever they are, and an Action runs exactly once per merge even when nobody has the page open. Rejected: posting from the Plan view (every open window would post, or someone must remember to click), and email (SMTP secrets and a login-to-email map that GitHub mentions already cover). Known limits: forks get a read-only token, and the local demo repository is not on GitHub, so the demo shows the comment with `--dry-run`. Led by kiki0518.
 
+## 2026-12-17 — Code steward: hansliao2015 for PR #40
+**What:** hansliao2015 was code steward for PR #40 (kiki0518, "Plan this task" button): ran the tests (159 passed, macOS), reviewed `app.py` and `planning_page.py` with Claude Code, agreed with reusing the analysis instead of asking the AI again, approved and merged it.
+**Handoff:** none; the separate Plan view was later removed (see 2026-12-20, The Timeline is the only view).
+
 ## 2026-12-18 — The Plan view fetches a GitHub repository again while it is open
 **What:** For a GitHub URL the Plan view fetches again (git fetch and the open PR list) every minute with `GITHUB_TOKEN`, every 5 minutes without, so a merge or a new branch shows up with its toast without a reload. If that fetch fails, the page keeps the last data with a warning and tries again at the next interval. A local path is still never fetched.
 **Why:** The page only watched local git refs, which never change for a GitHub URL until something fetches, so it stayed stale with nobody using it (its caption said "fetched again every 10 minutes", which only happened on a rerun). Without a token GitHub allows 60 requests an hour; a fetch costs 2 (open PRs and issues; the Plan view does not read issue comments), about 24 an hour for one open tab, so several tabs can still hit the limit. Rejected: fetching a local clone too (it would change the user's own remote refs behind their back). Led by bbbguji.
+
+## 2026-12-18 — Code steward: hansliao2015 for PR #42
+**What:** hansliao2015 was code steward for PR #42 (bbbguji, Plan view fetches again while open): requested one change (the "showing what was fetched at" time also moved on cached reruns) and noted that requests without a token could pass 60 an hour. bbbguji fixed the time and made the Plan view read only the issue list; hansliao2015 re-ran the tests (152 passed), approved and merged it.
+**Handoff:** several open tabs without a token can still hit GitHub's limit (noted in the README).
+
+## 2026-12-19 — Code steward: hansliao2015 for PR #41
+**What:** hansliao2015 was code steward for PR #41 (kiki0518, merge notifications): dry-ran the comment on the bookshop demo (only dave was mentioned) and checked that forks never get a write token. Requested one change (whoever merges should not be @-mentioned about their own merge), then checked the fix and its new test (162 passed), approved and merged it.
+**Handoff:** bbbguji noted that a merged PR from a fork makes the job fail with a 403; not changed before the merge.
 
 ## 2026-12-19 — One timeline is the main view; the AI step starts from Add Task
 **What:** The app opens on a start page that asks only for a repository and an optional GitHub token. It then shows a timeline (a plain Gantt chart) of everyone's open work and their work finished in the last weeks. Add Task describes a new feature or picks an issue; the AI predicts its files as before, and my task is drawn on the timeline with work on the same files or issue in red, work importing my files in amber, and the rest dimmed. Login, base branch and author window are no longer asked: the login is the token's, the base is `IMPACTMAP_BASE` or the default branch, the window is 90 days. Plan and Analyze stay as tabs for now. Cards can be dragged to another row; that order lives in the browser session only.
