@@ -63,6 +63,10 @@
 **Why:** Make configuration problems visible before submission while allowing users with either provider to work. This explicitly makes missing credentials a UI prerequisite; the earlier “never block” principle still applies to collaboration-risk warnings. CLI keyword fallback and API-failure fallback are unchanged.
 **Implementation:** A small Streamlit v2 component (`impactmap/model_picker.py` and `.js`) renders a native select with individually disabled options. The dependency now requires Streamlit 1.67 or newer. Selection alone makes no model API request; availability checks only inspect nonblank values, not credential validity or credits.
 
+## 2026-11-24 — Code steward: bbbguji for PR #12
+**What:** bbbguji was code steward for PR #12 (hansliao2015, Cmd/Ctrl+Enter runs the analysis): checked in mock mode that the shortcut and the Analyze button both work and that a too-short description still shows the error (49 tests passed), approved and merged it.
+**Handoff:** none.
+
 ## 2026-11-24 — Code steward: hansliao2015 for PR #13
 **What:** hansliao2015 was code steward for PR #13 (vv-chang, Claude support alongside OpenAI): requested changes (a bad `AI_PROVIDER` crashed the page; a missing key blocked analysis instead of falling back to keywords; no DECISIONS.md entry or AI-involvement note), then approved the revision (63 tests passed), agreeing to leave the missing-key blocking to a follow-up PR, and merged it.
 **Handoff:** the suggested DECISIONS.md line for the default model change (`gpt-4o-mini` → `gpt-6-luna`) is not added yet.
@@ -129,9 +133,17 @@
 **What:** bbbguji was code steward for PR #28 (kiki0518, team diagram): requested changes (an issue already taken by a teammate was shown as mine with no collision; every rerun re-read git, ~3 s), then re-checked the revision (89 tests passed, reruns 0.09 s), tried it in the browser with the real API, approved and merged it.
 **Handoff:** a branch without a PR carries the git author name, so one's own branch could show as "taken"; resolved later by #35.
 
+## 2026-12-01 — Code steward: bbbguji for PR #31
+**What:** bbbguji was code steward for PR #31 (kiki0518, steward entry for #7; docs only): checked the approve and merge times and the later comment on #7 against the GitHub API, approved and merged it.
+**Handoff:** none.
+
 ## 2026-12-01 — Code steward: bbbguji for PR #33
 **What:** bbbguji was code steward for PR #33 (vv-chang, no-result state, #19): ran the tests (91 passed), the CLI without a key and the page with a failing key; approved and merged it.
 **Handoff:** two follow-ups are still open: a report with only "worth checking" files still says nobody else is working on them, and "Add an API key" can mislead in the UI.
+
+## 2026-12-02 — Code steward: bbbguji for PR #36
+**What:** bbbguji was code steward for PR #36 (kiki0518, walking skeleton worksheet; docs only): approved it on 2026-12-02 with a short thank-you and no requested changes, and merged it.
+**Handoff:** none.
 
 ## 2026-12-01 — Own work: exact matches only, other emails picked by the user (issue #22)
 **What:** A commit or branch is the user's when its author name equals their GitHub login, its email is the login's noreply address, or its email is one they picked under **Also me** (suggestions marked "maybe you", never pre-selected). Recent edits are grouped by email, so two people with the same name stay apart. `analyze()` keeps everyone's commits and branches; `for_user()` applies the login and picked emails on every run, so changing them needs no new AI call. A line under the settings and above the list says what is hidden right now.
@@ -165,6 +177,10 @@
 **What:** The app opens on a start page that asks only for a repository and an optional GitHub token. It then shows a timeline (a plain Gantt chart) of everyone's open work and their work finished in the last weeks. Add Task describes a new feature or picks an issue; the AI predicts its files as before, and my task is drawn on the timeline with work on the same files or issue in red, work importing my files in amber, and the rest dimmed. Login, base branch and author window are no longer asked: the login is the token's, the base is `IMPACTMAP_BASE` or the default branch, the window is 90 days. Plan and Analyze stay as tabs for now. Cards can be dragged to another row; that order lives in the browser session only.
 **Why:** Trying the page as our target user, it asked too much before the first question, two views predicted files the same way, and the Plan chart mixed a git graph with a Gantt chart. Rejected: keeping git-graph lines in the timeline (too many symbols), and sharing the dragged order with the team (it would need somewhere to store it). Led by kiki0518.
 
+## 2026-12-19 — Code steward: bbbguji for PR #43
+**What:** bbbguji was code steward for PR #43 (kiki0518, redesign around one timeline): ran it on Windows (195 tests passed) and through the demo bookshop, then requested one change (a token typed on the start page was lost inside dialogs, so a claim could fail or be posted from the `.env` account). Re-checked the fix in the browser and its new test (196 passed), approved and merged it.
+**Handoff:** a real claim post with a typed token was not tested in the PR; bbbguji asked whether not-started `PLAN.md` tasks should be on the timeline (they are now drawn as planned tasks).
+
 ## 2026-12-19 — A GitHub token typed in the page stays in that browser session
 **What:** A token typed on the start page is used for that browser session only. It is kept in a context variable, never in `os.environ`, a file, the cache keys (a hash is used) or the page address, and git gets it through environment variables for one command, so it never shows in error messages or `.git/config`. Without one, `GITHUB_TOKEN` from `.env` is used.
 **Why:** Private repositories and claiming need a token, and users should not have to edit `.env`. Streamlit serves every session from one process, so `os.environ` would hand one person's token to everyone. Led by kiki0518.
@@ -192,6 +208,10 @@
 ## 2026-12-20 — "What to do next" after an analysis, worded by the AI from git facts
 **What:** Right under the analysis (Timeline summary band, and under Analyze) a panel gives a headline and up to five ordered steps. `impactmap/next_steps.py` builds the facts from git and GitHub (collisions, their authors and files, whether the issue can be claimed) and a second model call words them. Every step is checked: a ref, backticked path or `#N` not in the facts drops the step; a same-issue or same-files collision the AI leaves out is added back by rule with a warning. Mock mode, no key or an AI failure → the same facts worded by rules. Which of the two wrote it is shown on hover only (a visible line was noise to the user); a fallback still shows a warning; the summary is kept per set of facts, so reruns do not call the model again.
 **Why:** Users saw separate warnings but not what to do first. vv-chang chose AI wording over rules-only; to keep "the AI suggests, git decides", the AI may only order and phrase facts git found and cannot hide or invent a collision. Rejected: sending people's names to be checked in free text (the UI shows names under each step instead). Led by vv-chang.
+
+## 2026-12-20 — Code steward: bbbguji for PR #45
+**What:** bbbguji was code steward for PR #45 (vv-chang, "What to do next" panel): ran it with real Haiku on the demo repository (210 tests passed), then requested changes (the last step could tell the user to claim a task that cannot be claimed). Re-checked the fix (211 tests passed; 0 of 6 runs mention claiming when there is no claimable issue, 3 of 3 do when there is one), approved and merged it.
+**Handoff:** the panel pushes the timeline down after an analysis; left for a follow-up.
 
 ## 2026-12-20 — A GitHub token can be remembered in the browser
 **What:** The start page has "Remember this token in this browser", off by default. When ticked, the token is kept in the browser's localStorage and used on the next visit; unticking it and pressing Next forgets it, and a saved token GitHub no longer accepts is forgotten by itself. The server still keeps it per session only. With `IMPACTMAP_GITHUB_ONLY=1`, `GITHUB_TOKEN` from the environment is never used.
@@ -224,3 +244,7 @@
 ## 2026-12-20 — Save to plan suggests a title and description; the description is kept in PLAN.md
 **What:** Save to plan asks the model once for a short title and a tidied description of the text I typed (`impactmap/task_text.py`, a new prompt, given only that text inside `<note>` tags, its answer checked). Without a key, in mock mode or when the answer fails the checks, the first sentence is the title and the text as typed the description, with a warning. Both are edited before saving. The description goes in PLAN.md as quoted (`> `) lines under the task's fields and shows in the task's details. Author (written as Owner) is a selectbox with me first and the team's logins, or any typed login; the dates are picked; After starts with the unfinished tasks that edit my files.
 **Why:** The title was the raw description cut at 80 characters, and the rest of what I wrote was lost. Quoted lines cannot be read as a field, heading or code fence, so a description cannot change a task. Known limit: the new prompt is not in the prompt test suite (it predicts no files); it was only tested with fake clients. Led by kiki0518.
+
+## 2026-12-23 — Code steward: bbbguji for PR #51
+**What:** bbbguji was code steward for PR #51 (vv-chang, steward entries for seven PRs; docs only): checked all seven entries against the PRs with `gh` and their follow-ups on `main`, approved it with one non-blocking wording fix for the #37 entry and merged it.
+**Handoff:** the #37 wording fix was not made before the merge.
