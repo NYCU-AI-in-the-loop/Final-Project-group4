@@ -3,6 +3,7 @@
     python -m evals.select_cases benbjohnson/litestream L
     python -m evals.select_cases NYCU-AI-in-the-loop/Final-Project-group4 O --all
     python -m evals.select_cases fastapi/full-stack-fastapi-template F --before 2026-07-01
+    python -m evals.select_cases honojs/hono H --overlap 7          # writes evals/cases_conflict/
 
 Rule, fixed before any model run (2026-11-30):
 - PRs merged 2026-07-01 .. 2026-11-29 into the default branch (after the models' training data;
@@ -23,6 +24,11 @@ Rule, fixed before any model run (2026-11-30):
 - --before (fastapi only, added 2026-12-01 after its window gave 3 PRs, two already in the hold-out
   set): PRs merged before that date instead, so the model may have seen them (a memory check).
   Development and hold-out commits may be picked; `used_before` says which set they were in.
+- --overlap N (conflict replay, added 2026-12-12): same window and skips, no strata. Only PRs that,
+  when opened, shared an answer file with an active in-flight PR (opened at most 90 days earlier,
+  still open, later merged); N per repository, issue-described first, newest first. Written to
+  evals/cases_conflict/. These cases measure missed warnings; false alarms come from the other
+  in-flight PRs of the same cases (see evals/conflict_replay.py).
 """
 import argparse
 import json
@@ -30,6 +36,7 @@ import re
 import subprocess
 import sys
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -98,6 +105,19 @@ def clean(body, title):
     return "\n".join(lines).strip()
 
 
+ACTIVE_WINDOW = timedelta(days=90)
+
+
+def when(s):
+    return datetime.fromisoformat(s.replace("Z", "+00:00"))
+
+
+def active_in_flight(pr, prs):
+    """Merged PRs that were open when `pr` was opened, opened at most 90 days before it."""
+    return [a for a in prs if a["number"] != pr["number"] and a["createdAt"] < pr["createdAt"] < a["mergedAt"]
+            and when(pr["createdAt"]) - when(a["createdAt"]) <= ACTIVE_WINDOW]
+
+
 def stratum(n):
     return None if n == 0 else "1" if n == 1 else "2-3" if n <= 3 else "4-6" if n <= 6 else "7-20" if n <= 20 else None
 
@@ -108,6 +128,8 @@ def main():
     ap.add_argument("prefix", help="case id prefix, e.g. L")
     ap.add_argument("--all", action="store_true", help="every eligible merged PR, no date window or strata")
     ap.add_argument("--before", help="pick PRs merged before this date instead (memory check)")
+    ap.add_argument("--overlap", type=int, metavar="N",
+                    help="conflict replay: N PRs that shared a file with an active in-flight PR")
     ap.add_argument("--repo-dir")
     args = ap.parse_args()
     url = f"https://github.com/{args.repo}"
@@ -155,6 +177,9 @@ def main():
         s = stratum(len(truth))
         if not s:
             skip(pr, "0 or over 20 answer files"); continue
+        if args.overlap and not any({f["path"] for f in a["files"]["nodes"]} & set(truth)
+                                    for a in active_in_flight(pr, data["prs"])):
+            skip(pr, "no active in-flight PR shared a file"); continue
         issues = pr["closingIssuesReferences"]["nodes"]
         described_by, text = "pr", ""
         if len(issues) == 1:
@@ -174,6 +199,8 @@ def main():
 
     if args.all:
         picked = eligible
+    elif args.overlap:
+        picked = sorted(eligible, key=lambda c: c["described_by"] != "issue")[:args.overlap]  # stable: newest first
     else:
         picked = []
         for s, n in STRATA.items():
@@ -182,7 +209,7 @@ def main():
             picked += group[:n]
     cases = [{"id": f"{args.prefix}{i}", "kind": f"replay ({c['answer_files']} files, {c['described_by']})", **c}
              for i, c in enumerate(picked, 1)]
-    out = ROOT / "evals" / "cases_v2" / f"{path.name}.json"
+    out = ROOT / "evals" / ("cases_conflict" if args.overlap else "cases_v2") / f"{path.name}.json"
     out.parent.mkdir(exist_ok=True)
     out.write_text(json.dumps({"repo": url, "note": __doc__.strip(), "cases": cases}, ensure_ascii=False, indent=1)
                    + "\n", encoding="utf-8")

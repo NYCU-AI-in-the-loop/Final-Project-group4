@@ -1,0 +1,97 @@
+{
+ "repo": "https://github.com/simonw/llm",
+ "note": "Pick replay cases for the multi-repo evaluation (v2) and write evals/cases_v2/<owner>__<name>.json.\n\n    python -m evals.select_cases benbjohnson/litestream L\n    python -m evals.select_cases NYCU-AI-in-the-loop/Final-Project-group4 O --all\n    python -m evals.select_cases fastapi/full-stack-fastapi-template F --before 2026-07-01\n    python -m evals.select_cases honojs/hono H --overlap 7          # writes evals/cases_conflict/\n\nRule, fixed before any model run (2026-11-30):\n- PRs merged 2026-07-01 .. 2026-11-29 into the default branch (after the models' training data;\n  --all: every merged PR, for our own repository, created 2026-09).\n- Skipped: bot authors, reverts, releases and dependency bumps; PRs that change only tests, CI or\n  docs; PRs whose merge commit does not hold the whole PR (rebase merges).\n- Expected answer: existing files the PR modified (git status M), without docs, lock files\n  (incl. go.sum) and generated client code; at least one file, at most 20.\n- Prediction runs on the merge commit's first parent (main just before the merge).\n- Description: if the PR closes exactly one issue, that issue's title + cleaned body (written before\n  the code); otherwise the PR title + cleaned body. At least 120 characters (an issue that is too\n  short falls back to the PR), cut at 3,000.\n- `names_truth`: the description names an answer file (path or file name). Kept, reported apart.\n- Strata by answer files: 1 x2, 2-3 x3, 4-6 x3, 7-20 x2; newest first, issue-described PRs first\n  within a stratum. --all keeps every eligible PR.\n- Gitmoji titles for tests, config, dependencies, moves, CI and typos are skipped (same as the\n  hold-out rule).\n- --before (fastapi only, added 2026-12-01 after its window gave 3 PRs, two already in the hold-out\n  set): PRs merged before that date instead, so the model may have seen them (a memory check).\n  Development and hold-out commits may be picked; `used_before` says which set they were in.\n- --overlap N (conflict replay, added 2026-12-12): same window and skips, no strata. Only PRs that,\n  when opened, shared an answer file with an active in-flight PR (opened at most 90 days earlier,\n  still open, later merged); N per repository, issue-described first, newest first. Written to\n  evals/cases_conflict/. These cases measure missed warnings; false alarms come from the other\n  in-flight PRs of the same cases (see evals/conflict_replay.py).",
+ "cases": [
+  {
+   "id": "S1",
+   "kind": "replay (2 files, issue)",
+   "pr": 1886,
+   "replay": "398a06547c",
+   "merged": "2026-11-17",
+   "stratum": "2-3",
+   "answer_files": 2,
+   "described_by": "issue",
+   "names_truth": true,
+   "used_before": null,
+   "description": "Tool schema cleanup removes \"title\" keys from literal JSON values (default, const, enum, examples)\n\nConstructing a `Tool` from a Pydantic schema removes `title` keys from literal JSON values. Schema annotation cleanup descends into `default`, `const`, `enum` and `examples`, changing the data rather than just removing schema annotations.\nReproduced on main `8b475ffdfc2d33aa86c9518baff3ac94bcea409e`, Windows, Python 3.13.5, Pydantic 2.14.3:\n```python\nimport llm\nfrom pydantic import BaseModel\nclass Record(BaseModel):\n    payload: dict = {'title': 'A document', 'nested': {'title': 'Section'}, 'id': 1}\noriginal = Record.model_json_schema()['properties']['payload']['default']\nactual = llm.Tool(name='parse_document', input_schema=Record).input_schema['properties']['payload']['default']\nprint(original)\nprint(actual)\nassert actual == original\n```\nExpected: `{'title': 'A document', 'nested': {'title': 'Section'}, 'id': 1}`.\nActual: `{'nested': {}, 'id': 1}`.\nNo provider call or selected LLM output is involved. #1679/#1680 address a schema property named `title`; they do not protect literal JSON data. The repair skips data-valued keywords while still traversing named child schemas in `properties`, `patternProperties`, `$defs`, `definitions`, `dependentSchemas` and legacy `dependencies`, including child names that happen to be `default`, `const`, `enum` or `examples`.\nThe final `tests/test_tools.py` gives 33 failed/59 passed on main and 92 passed fixed. An independent schema-location traversal plus real Pydantic/Tool checks covers 1,106 cases: 706 corrected, 400 unchanged and correct, zero regressions or remaining mismatches. Local changed-file Ruff, Black and changed-source Mypy pass; full CI is unverified. Custom schema vocabularies remain outside the reference coverage.\nFound and validated with AI assistance (GPT-6.1 via OpenAI Codex)."
+  },
+  {
+   "id": "S2",
+   "kind": "replay (2 files, issue)",
+   "pr": 1882,
+   "replay": "8c9728488e",
+   "merged": "2026-11-16",
+   "stratum": "2-3",
+   "answer_files": 2,
+   "described_by": "issue",
+   "names_truth": false,
+   "used_before": null,
+   "description": "`llm embed` with an unknown model says no default is set, or shows a traceback\n\nWhen `-m` names an embedding model that isn't installed, the error is misleading:\n```\n$ llm embed -m nope -c hi\nError: You need to specify an embedding model (no default model is set)\n$ llm embed-multi newc data.csv -m nope\nError: You need to specify an embedding model (no default model is set)\n```\nA model was specified, and the problem is that it doesn't exist. The same message appears when the default embedding model is set to a model whose plugin has since been uninstalled.\nEmbedding into a new collection doesn't catch the error at all:\n```\n$ llm embed newc id1 -m nope -c hi\nTraceback (most recent call last):\n  ...\nllm.UnknownModelError: 'Unknown model: nope'\n```\n`llm embed-models default nope` already reports `Error: Unknown embedding model: nope`, so these commands could use the same message."
+  },
+  {
+   "id": "S3",
+   "kind": "replay (1 files, issue)",
+   "pr": 1809,
+   "replay": "f557116927",
+   "merged": "2026-11-11",
+   "stratum": "1",
+   "answer_files": 1,
+   "described_by": "issue",
+   "names_truth": true,
+   "used_before": null,
+   "description": "Error in llm chat due to invalid key \\e[d from case conversion in key bindings (Windows 11)\n\n## Description:\nI'm encountering an error when running the llm chat command on Windows. The error appears to be related to key bindings in the pyreadline3 library, where key descriptions are converted to lowercase, causing certain keys to be unrecognized.\n### Error Message:\n```\nTraceback (most recent call last):\n  File \"<frozen runpy>\", line 198, in _run_module_as_main\n  File \"<frozen runpy>\", line 88, in _run_code\n  File \"C:\\Users\\username\\AppData\\Local\\Programs\\Python\\Python312\\Scripts\\llm.exe\\__main__.py\", line 7, in <module>\n  File \"C:\\Users\\username\\AppData\\Local\\Programs\\Python\\Python312\\Lib\\site-packages\\click\\core.py\", line 1157, in __call__\n    return self.main(*args, **kwargs)\n  File \"C:\\Users\\username\\AppData\\Local\\Programs\\Python\\Python312\\Lib\\site-packages\\click\\core.py\", line 1078, in main\n    rv = self.invoke(ctx)\n  File \"C:\\Users\\username\\AppData\\Local\\Programs\\Python\\Python312\\Lib\\site-packages\\click\\core.py\", line 1688, in invoke\n    return _process_result(sub_ctx.command.invoke(sub_ctx))\n  File \"C:\\Users\\username\\AppData\\Local\\Programs\\Python\\Python312\\Lib\\site-packages\\click\\core.py\", line 1434, in invoke\n    return ctx.invoke(self.callback, **ctx.params)\n  File \"C:\\Users\\username\\AppData\\Local\\Programs\\Python\\Python312\\Lib\\site-packages\\click\\core.py\", line 783, in invoke\n    return __callback(*args, **kwargs)\n  File \"C:\\Users\\username\\AppData\\Local\\Programs\\Python\\Python312\\Lib\\site-packages\\llm\\cli.py\", line 346, in chat\n    readline.parse_and_bind(\"\\\\e[D: backward-char\")\n  File \"C:\\Users\\username\\AppData\\Local\\Programs\\Python\\Python312\\Lib\\site-packages\\pyreadline3\\rlmain.py\", line 114, in parse_and_bind\n    self.mode._bind_key(key, func)\n  File \"C:\\Users\\username\\AppData\\Local\\Programs\\Python\\Python312\\Lib\\site-packages\\pyreadline3\\modes\\basemode.py\", line 176, in _bind_key\n    keyinfo = make_KeyPress_from_keydescr(key.lower()).tuple()\n  File \"C:\\Users\\username\\AppData\\Local\\Programs\\Python\\Python312\\Lib\\site-packages\\pyreadline3\\keysyms\\common.py\", line 191, in make_KeyPress_from_keydescr\n    raise IndexError(\"Not a valid key: '%s'\" % keydescr)\nIndexError: Not a valid key: '\\e[d'\n```\n## Steps to Reproduce:\nInstall the llm package on a Windows machine.\nRun the command:\n```\nllm chat -m gpt-4o\n```\n## Analysis:\nThe error seems to originate from the llm package attempting to bind key sequences using readline.parse_and_bind. Specifically, in llm/cli.py:\n```python\nreadline.parse_and_bind(\"\\\\e[D: backward-char\")\n```\nIn the pyreadline3 library used on Windows, the _bind_key method in basemode.py converts the key description to lowercase:\n```python\nCopy code\nkeyinfo = make_KeyPress_from_keydescr(key.lower()).tuple()\n```\nThis conversion changes '\\e[D' to '\\e[d', which is not recognized by pyreadline3, leading to the IndexError.\n## Environment:\nOS: Windows 11\nPython Version: 3.12.7\nllm Version: 0.16\npyreadline3 Version: 3.5.4\n## Additional I"
+  },
+  {
+   "id": "S4",
+   "kind": "replay (2 files, issue)",
+   "pr": 1865,
+   "replay": "e3c6eafe94",
+   "merged": "2026-11-11",
+   "stratum": "2-3",
+   "answer_files": 2,
+   "described_by": "issue",
+   "names_truth": false,
+   "used_before": null,
+   "description": "`llm openai endpoint add` writes unparseable YAML when the existing list is indented\n\n`llm openai endpoint add` still breaks `extra-openai-models.yaml` when the existing list is a block list indented by two spaces. `_append_extra_model()` writes the new record at column 0, so the file no longer parses and every `llm` command that loads models fails, the same outcome the 0.37.1 changelog lists as fixed for `[]`.\nAt `39d3254`, Python 3.15, a fresh `LLM_USER_PATH`:\n```\n$ printf '  - model_id: local-a\\n    model_name: llama3\\n    api_base: http://localhost:11434/v1\\n' > \"$LLM_USER_PATH/extra-openai-models.yaml\"\n$ llm models | grep local-a\nOpenAI Chat: local-a\n$ llm openai endpoint add http://localhost:11434/v1 -m qwen3 --id local-b\nSaved local-b to .../extra-openai-models.yaml\nRun a prompt with: llm -m local-b 'Hello'\n$ llm models\nyaml.parser.ParserError: expected '<document start>', but found '<block sequence start>'\n  in \".../extra-openai-models.yaml\", line 4, column 1\n$ cat \"$LLM_USER_PATH/extra-openai-models.yaml\"\n  - model_id: local-a\n    model_name: llama3\n    api_base: http://localhost:11434/v1\n- model_id: local-b\n  model_name: qwen3\n  api_base: http://localhost:11434/v1\n```\nA file that ends with a `...` document end marker fails the same way. The `SequenceStartEvent` the flow branch already reads also carries `start_mark.column`, which would give the indent for the block case. LLM itself never writes this layout, since `yaml.safe_dump` puts a top-level list at column 0, so this only hits hand-edited files.\n@simonw should `endpoint add` match the indent it finds, or refuse with a clear error and leave the file alone? I'd match it, since the docstring promises to preserve existing content."
+  },
+  {
+   "id": "S5",
+   "kind": "replay (2 files, issue)",
+   "pr": 1857,
+   "replay": "39d325492b",
+   "merged": "2026-11-06",
+   "stratum": "2-3",
+   "answer_files": 2,
+   "described_by": "issue",
+   "names_truth": false,
+   "used_before": null,
+   "description": "Enable mac clipboard via pngpaste (Support unseekable attachments)\n\nIt would be so lovely if this would just work (on macos):\n```\nllm -m gemma3:27b \"Transcribe to markdown\" -a <(pngpaste -)\n```\nbut unfortunately it doesn't (see below for the error output).\nBackground: pngpaste outputs what is currently on the clipboard, so pressing shift-cmd-4 and outlining an area (shortcut for \"copy part of screen to clipboard as an image\") and running the above command would be a pretty neat hack.\nThe reason for the exception is that the process substitution input file \"<()\"  is not seekable. My proposal: if the input file for -a is not seekable, read it into a buffer for up to 1GB, then use that buffer with bytesio.\nI can make a PR if this sounds ok.\nAnother alternative: read and save the first bytes, use those to do the magic check, and then stream all the rest of the bytes in. If that works for all filetypes, that could even just be the default.\n```\nTraceback (most recent call last):\n  File \"/Users/tjl/.local/pipx/venvs/llm/lib/python3.13/site-packages/puremagic/main.py\", line 214, in _file_details\n    fin.seek(-max_foot, os.SEEK_END)\n    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^\nio.UnsupportedOperation: File or stream is not seekable.\nDuring handling of the above exception, another exception occurred:\nTraceback (most recent call last):\n  File \"/Users/tjl/.local/bin/llm\", line 8, in <module>\n    sys.exit(cli())\n             ~~~^^\n  File \"/Users/tjl/.local/pipx/venvs/llm/lib/python3.13/site-packages/click/core.py\", line 1161, in __call__\n    return self.main(*args, **kwargs)\n           ~~~~~~~~~^^^^^^^^^^^^^^^^^\n  File \"/Users/tjl/.local/pipx/venvs/llm/lib/python3.13/site-packages/click/core.py\", line 1082, in main\n    rv = self.invoke(ctx)\n  File \"/Users/tjl/.local/pipx/venvs/llm/lib/python3.13/site-packages/click/core.py\", line 1695, in invoke\n    sub_ctx = cmd.make_context(cmd_name, args, parent=ctx)\n  File \"/Users/tjl/.local/pipx/venvs/llm/lib/python3.13/site-packages/click/core.py\", line 949, in make_context\n    self.parse_args(ctx, args)\n    ~~~~~~~~~~~~~~~^^^^^^^^^^^\n  File \"/Users/tjl/.local/pipx/venvs/llm/lib/python3.13/site-packages/click/core.py\", line 1417, in parse_args\n    value, args = param.handle_parse_result(ctx, opts, args)\n                  ~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^\n  File \"/Users/tjl/.local/pipx/venvs/llm/lib/python3.13/site-packages/click/core.py\", line 2403, in handle_parse_result\n    value = self.process_value(ctx, value)\n  File \"/Users/tjl/.local/pipx/venvs/llm/lib/python3.13/site-packages/click/core.py\", line 2359, in process_value\n    value = self.type_cast_value(ctx, value)\n  File \"/Users/tjl/.local/pipx/venvs/llm/lib/python3.13/site-packages/click/core.py\", line 2345, in type_cast_value\n    return tuple(convert(x) for x in check_iter(value))\n  File \"/Users/tjl/.local/pipx/venvs/llm/lib/python3.13/site-packages/click/core.py\", line 2345, in <genexpr>\n    return tuple(convert(x) for x in check_iter(value))\n                 "
+  },
+  {
+   "id": "S6",
+   "kind": "replay (2 files, issue)",
+   "pr": 1812,
+   "replay": "0bbccd7786",
+   "merged": "2026-11-02",
+   "stratum": "2-3",
+   "answer_files": 2,
+   "described_by": "issue",
+   "names_truth": true,
+   "used_before": null,
+   "description": "Bug: Embedding store suppresses distinct content due to `content_hash` collisions\n\n**Description:**\nWhile reviewing the embedding workflow architecture, I identified a logic flaw in how the embedding store handles content hashing. When a collection already contains one content item and a different item resolves to the same `content_hash`, the second item is treated as a duplicate and is not stored.\n**Impact:**\nBecause the embedding store suppresses this second write, distinct content is silently omitted from persistence and later similarity search. This results in unexpected data loss for the user, as they will be missing records they assumed were successfully embedded and stored in their collection.\n**Evidence & Reproduction:**\nThis architectural risk was flagged during a code map analysis using UnvibeCode, which categorized it as a flaw with \"strong evidence\".\nUpon manual validation of the code, the issue originates here:\n* **File:** `llm/embeddings.py`\n* **Lines:** 163–168\n* **Code Snippet:**\n```python\nvalue = self._materialize(value)\ncontent_hash = self.content_hash(value)\nif self.db[\"embeddings\"].count_where(\n    \"content_hash = ? and collection_id = ?\", [content_hash, self.id]\n):\n    return\n```\n**Proposed Solution:**\nTo prevent distinct items from being omitted, the storage logic needs a mechanism to handle `content_hash` collisions gracefully. Potential solutions include:\n1. Appending a secondary unique identifier (like a UUID or timestamp) to the hash.\n2. Implementing a collision check that compares the actual content string, not just the hash, before rejecting the write as a duplicate.\n---\n4. **Attach your evidence:** Before clicking \"Submit new issue\", drag and drop your UnvibeCode risk report screenshot (the one showing the \"llm business flaw report\") into the bottom of the GitHub text box."
+  },
+  {
+   "id": "S7",
+   "kind": "replay (2 files, issue)",
+   "pr": 1836,
+   "replay": "b7931fe62a",
+   "merged": "2026-11-02",
+   "stratum": "2-3",
+   "answer_files": 2,
+   "described_by": "issue",
+   "names_truth": false,
+   "used_before": null,
+   "description": "Response.reply() skips conversation tool callbacks when auto-executing tools\n\n### What happens?\nA `Response` returned from `conversation.prompt()` carries the conversation's `before_call` and `after_call` callbacks. When a pending tool call is continued with `response.reply()`, both sync and async implementations automatically execute the tool without forwarding those callbacks. The follow-up response also drops them, so later `reply()` rounds lose them too.\nWith a `before_call` that raises `llm.CancelToolCall` for one tool, `response.reply()` still runs that tool's implementation. The callback is not invoked, and the rejected tool's side effect occurs. `Conversation.chain()` does invoke the same callbacks and cancels the call.\n### Expected behavior\nAutomatic tool execution from `Response.reply()` should use the callbacks already attached to the originating response and retain them on the returned response for subsequent reply rounds.\n### Reproduction\nThis is reproducible offline with a mock model. The regression tests exercise sync and async responses, a rejected and permitted tool in the first round, and a permitted tool in the second reply round. No provider credentials or network access are required."
+  }
+ ]
+}
