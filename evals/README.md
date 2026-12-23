@@ -203,9 +203,13 @@ runs, the v2 cases plus 7 cases each from three more repositories, chosen by
 ```bash
 python -m evals.select_cases honojs/hono H --overlap 7        # writes evals/cases_conflict/
 python -m evals.run_prompt_suite --provider claude --cases cases_conflict/honojs__hono.json --label conflict-hono-haiku-codecheck-run1
-python -m evals.conflict_replay pairs                          # needs gh and clones in repos/
+python -m evals.conflict_replay pairs                          # needs gh and clones in repos/; see below
 python -m evals.conflict_replay summary                        # the tables below
 ```
+
+`pairs` recomputes the four v2 repositories only: the `conflict-*.json` prediction files were
+lost (their `.md` copies are kept), so the llm, hono and typescript-sdk rows are kept from the
+existing `conflict-replay-pairs.json`, and the script says so.
 
 The 34 tasks with at least one real overlap (`evals/results/conflict-replay-pairs.json`, one row
 per task and in-flight PR; results `conflict-<repo>-haiku-codecheck-run<n>.md`):

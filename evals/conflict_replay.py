@@ -14,6 +14,8 @@ evals/cases_conflict (results conflict-<repo>-haiku-codecheck-run<n>.json, made 
 `select_cases --overlap 7` and `run_prompt_suite --cases cases_conflict/...`).
 
 `pairs` writes one row per (B, A) to evals/results/conflict-replay-pairs.json; `summary` reads it.
+A set whose result files are missing keeps its rows from the existing pairs file (the conflict-*
+.json files were lost; their .md copies are in evals/results).
 """
 import argparse
 import json
@@ -32,9 +34,9 @@ SETS = {  # case file -> (short name, result file prefix)
     "cases_v2/ClementTsang__bottom.json": ("bottom", "v2"),
     "cases_v2/fastapi__full-stack-fastapi-template.json": ("fastapi", "v2"),
     "cases_v2/NYCU-AI-in-the-loop__Final-Project-group4.json": ("own", "v2"),
-    "cases_conflict/simonw__llm.json": ("llm", "conflict"),
     "cases_conflict/honojs__hono.json": ("hono", "conflict"),
     "cases_conflict/modelcontextprotocol__typescript-sdk.json": ("mcp", "conflict"),
+    "cases_conflict/simonw__llm.json": ("llm", "conflict"),
 }
 QUERY = """query($o:String!,$n:String!,$after:String){repository(owner:$o,name:$n){pullRequests(first:25,
 after:$after,orderBy:{field:CREATED_AT,direction:DESC},states:[MERGED,CLOSED]){pageInfo{hasNextPage endCursor}
@@ -81,18 +83,24 @@ def when(s):
 
 
 def make_pairs():
-    rows = []
+    rows, kept = [], defaultdict(list)
+    if PAIRS.exists():
+        for row in json.loads(PAIRS.read_text(encoding="utf-8")):
+            kept[row["repo"]].append(row)
     for case_file, (short, prefix) in SETS.items():
+        paths = {run: EVALS / "results" / f"{prefix}-{short}-{SETUP}-run{run}.json" for run in (1, 2)}
+        if not all(path.exists() for path in paths.values()):
+            rows += kept[short]
+            print(f"{short}: no result files, kept {len(kept[short])} rows from {PAIRS.name}")
+            continue
         spec = json.loads((EVALS / case_file).read_text(encoding="utf-8"))
         owner, name = spec["repo"].rstrip("/").split("/")[-2:]
         clone = ROOT / "repos" / f"{owner}__{name}"
         prs = closed_prs(owner, name, ROOT / "repos" / f"{owner}__{name}.conflict.prs.json")
         by_n = {p["n"]: p for p in prs}
         git(clone, "fetch", "--quiet", "origin", "+refs/pull/*/head:refs/remotes/pr/*")
-        runs = {}
-        for run in (1, 2):
-            path = EVALS / "results" / f"{prefix}-{short}-{SETUP}-run{run}.json"
-            runs[run] = {r["id"]: r for r in json.loads(path.read_text(encoding="utf-8"))}
+        runs = {run: {r["id"]: r for r in json.loads(path.read_text(encoding="utf-8"))}
+                for run, path in paths.items()}
         for case in spec["cases"]:
             b, truth = by_n[case["pr"]], set(runs[1][case["id"]]["truth"])
             for a in prs:
